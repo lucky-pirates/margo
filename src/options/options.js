@@ -38,6 +38,7 @@ import {
   modelKey as mkey,
   loadModelInfo,
   modelLabel,
+  SEARCH_ENGINES,
 } from '../lib/providers.js';
 import { allLanguages } from '../lib/languages.js';
 
@@ -85,6 +86,10 @@ function initAnswers() {
 
   $('web-search').checked = settings.webSearch !== false;
   $('web-search').addEventListener('change', (e) => saveSoon({ webSearch: e.target.checked }));
+  $('search-engine').value = SEARCH_ENGINES.includes(settings.searchEngine) ? settings.searchEngine : 'exa';
+  $('search-mode').value = settings.searchMode === 'always' ? 'always' : 'auto';
+  $('search-mode').addEventListener('change', (e) => saveSoon({ searchMode: e.target.value }));
+  $('search-engine').addEventListener('change', (e) => saveSoon({ searchEngine: e.target.value }));
 
   $('max-context').value = settings.maxContextChars;
   $('max-context').addEventListener('change', (e) => {

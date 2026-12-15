@@ -19,6 +19,10 @@ import {
   formatPrice,
   costOf,
   streamChat,
+  asksForSearch,
+  hasOwnSearch,
+  webDigest,
+  searchEngineOf,
   configureProviders,
   modelKey,
   loadModelInfo as readModelInfo,
@@ -135,8 +139,12 @@ function placePicker() {
   const a = (state.picker.anchor?.isConnected ? state.picker.anchor : $('btn-model')).getBoundingClientRect();
   const left = Math.max(8, Math.min(a.left, window.innerWidth - box.offsetWidth - 8));
   box.style.left = `${left}px`;
+  box.style.maxHeight = '';
   const below = window.innerHeight - a.bottom;
-  if (below >= box.offsetHeight + 12 || below > a.top) {
+  const openDown = below >= box.offsetHeight + 12 || below > a.top;
+  // Never let the menu run off the panel: it gets the free space and scrolls inside.
+  box.style.maxHeight = `${Math.max(120, (openDown ? below : a.top) - 12)}px`;
+  if (openDown) {
     box.style.top = `${a.bottom + 4}px`;
     box.style.bottom = '';
   } else {
@@ -679,12 +687,22 @@ function setSpeakState(b, on) {
   b.closest('.resp-foot')?.classList.toggle('keep', on);
 }
 
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s)\]>]+/gi;
+const PATH_RE = /(?:[a-z]:\\|\\\\|~?\/)?(?:[\w.-]+[\\/]){2,}[\w.-]*/gi; // C:\a\b, /a/b/c, a/b/c
+const LONG_FILE_RE = /\b[\w.-]{16,}\.[a-z0-9]{1,5}\b/gi; // long-file-name_2026.pdf
+
+/** Text for reading aloud: no markdown, links, paths or long file names. */
 function plainText(md) {
   return md
     .replace(/```[\s\S]*?```/g, ` (${t('code sample')}) `)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(URL_RE, ' ')
+    .replace(PATH_RE, ' ')
+    .replace(LONG_FILE_RE, ' ')
     .replace(/[*_#>|~]+/g, ' ')
+    .replace(/[(\[]\s*[)\]]/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -808,15 +826,29 @@ function fillResponseBody(body, msg, r) {
   if (r.sources?.length) {
     body.append(
       el(
-        'div',
+        'details',
         { class: 'sources' },
-        el('span', {}, t('Sources:')),
-        r.sources.map((src, i) =>
-          el('a', { href: src.url, target: '_blank', rel: 'noopener', title: src.url }, `${i + 1}. ${src.title || src.url}`),
+        el('summary', {}, t('Sources ({n})', { n: r.sources.length })),
+        el(
+          'ol',
+          {},
+          r.sources.map((src) =>
+            el(
+              'li',
+              {},
+              el(
+                'a',
+                { href: src.url, target: '_blank', rel: 'noopener noreferrer', title: src.url },
+                el('span', { class: 'src-title' }, src.title || src.url),
+                el('span', { class: 'src-url' }, src.url),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
+  if (r.searchNote) body.append(el('div', { class: 'resp-note' }, r.searchNote));
   if (r.error) body.append(el('div', { class: 'resp-error' }, `⚠ ${r.error}`));
   if (thinkingNow && !r.reasoning) body.append(el('span', { class: 'spinner' }));
   body.querySelectorAll('.code-block').forEach((block, i) => {
@@ -951,6 +983,41 @@ function apiMessages(upto, provider, model, nonce) {
   });
 }
 
+/** The cheapest OpenRouter model among the favourites reads the search results. */
+function digestModel() {
+  const favs = state.settings.favoriteModels.filter((f) => f.provider === 'openrouter');
+  const price = (f) => state.modelInfo[modelKey(f.provider, f.model)]?.input ?? Infinity;
+  return favs.sort((a, b) => price(a) - price(b))[0]?.model || 'openrouter/auto';
+}
+
+/** Searches through OpenRouter and appends the results to the last user message as data. */
+async function addWebDigest(messages, question, keys, nonce, r, msg, signal) {
+  if (!keys.openrouter) {
+    r.searchNote = t('Web search for this model needs an OpenRouter API key.');
+    return;
+  }
+  r.searchNote = t('Searching the web…');
+  scheduleRender(msg);
+  try {
+    const { text, sources } = await webDigest({
+      question,
+      engine: searchEngineOf(state.settings),
+      model: digestModel(),
+      apiKey: keys.openrouter,
+      settings: state.settings,
+      signal,
+    });
+    r.sources.push(...sources);
+    const last = messages[messages.length - 1];
+    last.text += `\n\n${wrapUntrusted(nonce, 'web search results', text)}`;
+    r.searchNote = null;
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    r.searchNote = t('Web search failed: {error}', { error: err.message });
+  }
+  scheduleRender(msg);
+}
+
 // ---------------------------------------------------------------- sending
 
 async function runResponse(msg, r, index) {
@@ -960,6 +1027,7 @@ async function runResponse(msg, r, index) {
   r.content = '';
   r.reasoning = '';
   r.sources = [];
+  r.searchNote = null;
   r.error = null;
   r.usage = null;
   updateSendButton();
@@ -967,16 +1035,28 @@ async function runResponse(msg, r, index) {
   try {
     const keys = (await getKeys()) || {};
     const nonce = newNonce(); // new for every request, so page text cannot guess the closing tag
+    const messages = apiMessages(index, r.provider, r.model, nonce);
+    const question = state.conv.messages[index - 1]?.content;
+    const searchNow = !!msg.webSearch && asksForSearch(question);
+    // OpenRouter models search through OpenRouter itself. Other models use their own search, or,
+    // when they have none (or the settings say "always"), Margo searches first and adds the results.
+    const ownSearch = hasOwnSearch(r.provider, r.model) && state.settings.searchMode !== 'always';
+    let webSearch = !!msg.webSearch && (r.provider === 'openrouter' || ownSearch);
+    if (msg.webSearch && r.provider !== 'openrouter' && !ownSearch && searchNow) {
+      webSearch = false;
+      await addWebDigest(messages, question, keys, nonce, r, msg, ctrl.signal);
+    }
     const { usage } = await streamChat({
       provider: r.provider,
       model: r.model,
       system: systemPrompt(nonce),
-      messages: apiMessages(index, r.provider, r.model, nonce),
+      messages,
       apiKey: keys[r.provider],
       settings: state.settings,
       signal: ctrl.signal,
       reasoning: !!msg.reasoning,
-      webSearch: !!msg.webSearch,
+      webSearch,
+      searchNow,
       onSource: (src) => {
         if (!r.sources.some((x) => x.url === src.url)) {
           r.sources.push(src);

@@ -79,7 +79,7 @@ const SK = {
   'Stop reading': 'Zastaviť čítanie',
   'Thinking…': 'Premýšľam…',
   Reasoning: 'Premýšľanie',
-  'Sources:': 'Zdroje:',
+  'Sources ({n})': 'Zdroje ({n})',
   '{input} + {output} tokens': '{input} + {output} tokenov',
   '■ Stop': '■ Zastaviť',
   Regenerate: 'Vygenerovať znova',
@@ -156,8 +156,19 @@ const SK = {
   'Instruction for the model (system prompt)': 'Inštrukcia pre model (systémový prompt)',
   'E.g.: Answer briefly and to the point. I am a programmer, no need to explain technical terms.':
     'Napr.: Odpovedaj stručne a vecne. Som programátor, technické pojmy netreba vysvetľovať.',
-  'The AI may search the web by itself when it needs to (OpenRouter, Anthropic, Venice.ai; with OpenRouter about $0.005–0.01 per search)':
-    'AI môže sama vyhľadávať na internete, keď to potrebuje (OpenRouter, Anthropic, Venice.ai; pri OpenRouter cca $0.005–0.01 za vyhľadávanie)',
+  'The AI may search the web when it needs to': 'AI môže vyhľadávať na internete, keď to potrebuje',
+  Search: 'Vyhľadávanie',
+  "The model's own search; the engine below when it has none": 'Vlastné vyhľadávanie modelu, ak ho nemá, tak vyhľadávač nižšie',
+  'Always the engine below': 'Vždy vyhľadávač nižšie',
+  'Search engine': 'Vyhľadávač',
+  'Exa (about $0.007 per search)': 'Exa (cca 0,007 $ za vyhľadávanie)',
+  'Parallel (about $0.005 per search)': 'Parallel (cca 0,005 $ za vyhľadávanie)',
+  'Firecrawl (full page text, about $0.07 per search)': 'Firecrawl (plný text stránok, cca 0,07 $ za vyhľadávanie)',
+  'Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.':
+    'Vlastné vyhľadávanie majú Anthropic, Venice.ai a cez OpenRouter modely OpenAI, Anthropic, xAI a Perplexity. Exa, Parallel a Firecrawl idú cez OpenRouter, takže potrebujú API kľúč OpenRouteru. Modely, ktoré samy vyhľadávať nevedia (napr. priamo od OpenAI, Ollama, Routstr alebo vlastné API), vyhľadajú, keď ich o to požiadaš, napr. „vyhľadaj na internete…“.',
+  'Web search for this model needs an OpenRouter API key.': 'Vyhľadávanie pre tento model potrebuje API kľúč OpenRouteru.',
+  'Searching the web…': 'Vyhľadávam na internete…',
+  'Web search failed: {error}': 'Vyhľadávanie zlyhalo: {error}',
   'Maximum page context length (characters)': 'Maximálna dĺžka kontextu stránky (znaky)',
   Models: 'Modely',
   'Tick the models you want to choose from in the panel and to compare answers with. Prices are per 1 million tokens (input / output).':

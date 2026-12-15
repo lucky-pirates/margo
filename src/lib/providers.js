@@ -362,6 +362,61 @@ function toAnthropic(m) {
 /** Which providers can do "thinking" through this extension. */
 export const REASONING_PROVIDERS = new Set(['openrouter', 'openai', 'anthropic']);
 
+/** Search engines Margo can use through OpenRouter when a model has no search of its own. */
+export const SEARCH_ENGINES = ['exa', 'parallel', 'firecrawl'];
+export const searchEngineOf = (settings) =>
+  SEARCH_ENGINES.includes(settings?.searchEngine) ? settings.searchEngine : 'exa';
+
+/** OpenRouter model families whose own (native) search works. Alibaba's (Qwen) finds nothing. */
+const NATIVE_SEARCH = /^(openai|anthropic|x-ai|perplexity)\//;
+
+/** Does this model search the web by itself? */
+export function hasOwnSearch(provider, model) {
+  if (provider === 'anthropic' || provider === 'venice') return true;
+  return provider === 'openrouter' && NATIVE_SEARCH.test(model);
+}
+
+const DIGEST_PROMPT =
+  'You prepare web search results for another AI assistant. Using only the search results you were given, write a compact digest in the language of the question: for each useful result give its title, its URL and the facts relevant to the question. Do not add knowledge of your own and do not answer beyond those facts.';
+
+/**
+ * Searches the web through OpenRouter for models without search of their own.
+ * A small model reads the results and writes a digest; returns { text, sources }.
+ */
+export async function webDigest({ question, engine, model, apiKey, settings, signal }) {
+  const res = await fetch(`${baseUrlFor('openrouter', settings)}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(PROVIDERS.openrouter.headers || {}), ...bearer(apiKey) },
+    body: JSON.stringify({
+      model,
+      max_tokens: 1500,
+      reasoning: { enabled: false },
+      plugins: [{ id: 'web', engine, max_results: 5 }],
+      messages: [
+        { role: 'system', content: DIGEST_PROMPT },
+        { role: 'user', content: String(question).slice(0, 2000) },
+      ],
+    }),
+    signal,
+  });
+  await ensureOk(res, 'openrouter');
+  const msg = (await res.json()).choices?.[0]?.message || {};
+  const sources = [];
+  emitAnnotations(msg.annotations, (src) => sources.push(src));
+  return { text: msg.content || '', sources };
+}
+
+/** True unless OpenRouter's catalog says the model cannot call tools. */
+async function supportsTools(model) {
+  const m = (await openRouterCatalog()).find((x) => x.id === model);
+  return !m?.supported_parameters || m.supported_parameters.includes('tools');
+}
+
+/** Does the question ask outright for a web search? (English, Slovak, Czech) */
+export function asksForSearch(text) {
+  return /search|look\s?up|google|internet|online|on the web|na webe|na sieti|h[lľ]ada|h[lľ]e[dď]|vyh[lľ]ad|n[aá]jdi|aktu[aá]ln/i.test(String(text || ''));
+}
+
 function emitAnnotations(list, onSource) {
   for (const a of list || []) {
     const c = a.url_citation || a;
@@ -376,6 +431,10 @@ function emitAnnotations(list, onSource) {
  * onDelta(textChunk), onReasoning(textChunk).
  * Returns {usage: {input, output}}.
  */
+/** Added to the system prompt when OpenRouter's web search tool is sent. */
+const WEB_SEARCH_NOTE =
+  'You have live web search. Use it whenever the question needs current, recent or online information (news, prices, links, social media, anything after your training data) or when the user asks you to search. When web search results are given to you, base the answer on them and cite the sources. Never say you cannot browse the internet.';
+
 export async function streamChat({
   provider,
   model,
@@ -386,6 +445,7 @@ export async function streamChat({
   signal,
   reasoning = false,
   webSearch = false,
+  searchNow = false,
   onDelta,
   onReasoning = () => {},
   onSource = () => {},
@@ -462,20 +522,36 @@ export async function streamChat({
   // OpenAI-compatible (OpenRouter, OpenAI, Ollama, Venice)
   const url = provider === 'ollama' ? `${base}/v1/chat/completions` : `${base}/chat/completions`;
   const converted = messages.map((m) => toOpenAI(m, provider));
-  const allMessages = system ? [{ role: 'system', content: system }, ...converted] : converted;
+  // Many models assume they are offline; tell them the search tool is really there.
+  const sys = webSearch && provider === 'openrouter' ? [system, WEB_SEARCH_NOTE].filter(Boolean).join('\n\n') : system;
+  const allMessages = sys ? [{ role: 'system', content: sys }, ...converted] : converted;
   const body = { model, messages: allMessages, stream: true };
   if (info.usageInStream) body.stream_options = { include_usage: true };
   if (provider === 'openrouter') body.reasoning = reasoning ? { effort: 'medium' } : { enabled: false };
   if (reasoning && provider === 'openai' && /^(o\d|gpt-5)/.test(model)) body.reasoning_effort = 'medium';
-  if (webSearch && provider === 'openrouter') body.tools = [{ type: 'openrouter:web_search' }];
+  if (webSearch && provider === 'openrouter') {
+    // The search tool needs a model that calls tools by itself. When the user asks for a search
+    // outright, or the model has no tool calling, OpenRouter's web plugin searches before it answers.
+    // The model's own search when it has a working one (and the user did not ask for the chosen
+    // engine every time), otherwise the engine picked in the settings.
+    const own = settings?.searchMode !== 'always' && hasOwnSearch(provider, model);
+    const opts = { engine: own ? 'native' : searchEngineOf(settings), max_results: 5 };
+    if (searchNow || !(await supportsTools(model))) body.plugins = [{ id: 'web', ...opts }];
+    else body.tools = [{ type: 'openrouter:web_search', parameters: opts }];
+  }
   if (webSearch && provider === 'venice') body.venice_parameters = { enable_web_search: 'auto', enable_web_citations: true };
   const headers = { 'content-type': 'application/json', ...(info.headers || {}), ...bearer(apiKey) };
   const post = () => fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
   let res = await post();
-  if (res.status === 400 && body.tools) {
-    // Model without tool support: answer without web search.
+  if ((res.status === 400 || res.status === 404) && body.tools) {
+    // Model without tool support: OpenRouter's web plugin searches once before the answer.
     delete body.tools;
+    body.plugins = [{ id: 'web' }];
     res = await post();
+    if (res.status === 400 || res.status === 404) {
+      delete body.plugins;
+      res = await post();
+    }
   }
   if (res.status === 400 && (body.reasoning || body.reasoning_effort)) {
     // The model does not accept this reasoning setting (e.g. it always reasons): use its default.

@@ -84,14 +84,14 @@ section {
 
 h2 {
   font-size: 16px;
-  margin: 0 0 10px;
+  margin: 0 0 14px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 20px;
 }
 
 .field > span {
@@ -108,7 +108,7 @@ h2 {
   grid-template-columns: minmax(160px, 38%) minmax(0, 1fr);
   align-items: center;
   column-gap: 16px;
-  margin-bottom: 8px;
+  margin-bottom: 14px;
 }
 
 .compact .field > span {
@@ -130,7 +130,7 @@ h2 {
 }
 
 .compact h3 {
-  margin: 16px 0 8px;
+  margin: 22px 0 10px;
 }
 
 textarea {
@@ -234,7 +234,7 @@ textarea {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  margin-bottom: 12px;
+  margin-bottom: 18px;
 }
 
 .check-line input {
@@ -422,7 +422,7 @@ details.provider[open] > summary::before {
 
 h3 {
   font-size: 14px;
-  margin: 16px 0 8px;
+  margin: 24px 0 10px;
   color: var(--fg2);
   text-transform: uppercase;
   letter-spacing: 0.04em;

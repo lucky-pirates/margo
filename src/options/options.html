@@ -127,7 +127,23 @@
         </label>
         <label class="check-line">
           <input id="web-search" type="checkbox" />
-          <span>The AI may search the web by itself when it needs to (OpenRouter, Anthropic, Venice.ai; with OpenRouter about $0.005–0.01 per search)</span>
+          <span>The AI may search the web when it needs to</span>
+        </label>
+        <label class="field">
+          <span>Search</span>
+          <select id="search-mode">
+            <option value="auto">The model's own search; the engine below when it has none</option>
+            <option value="always">Always the engine below</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Search engine</span>
+          <select id="search-engine">
+            <option value="exa">Exa (about $0.007 per search)</option>
+            <option value="parallel">Parallel (about $0.005 per search)</option>
+            <option value="firecrawl">Firecrawl (full page text, about $0.07 per search)</option>
+          </select>
+          <small class="hint">Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.</small>
         </label>
         <label class="field narrow">
           <span>Maximum page context length (characters)</span>

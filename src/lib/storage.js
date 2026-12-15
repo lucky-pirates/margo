@@ -100,6 +100,8 @@ export const DEFAULT_SETTINGS = {
   dictationAutoSend: false, // send the dictated text as soon as dictation stops
   dictationSilence: 8, // stop dictation after this many seconds of silence (0 = never)
   webSearch: true,
+  searchMode: 'auto', // 'auto' = the model's own search when it has one; 'always' = searchEngine
+  searchEngine: 'exa', // exa | parallel | firecrawl (through OpenRouter)
   ttsVoice: '',
   ttsRate: 1,
   sttEngine: 'browser', // browser | openrouter | openai | custom

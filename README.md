@@ -16,7 +16,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 
 - **Chat in the side panel** with streamed answers, chat history and search in the history.
 - **Page context:** one click lets the answer use the content of the open page. On YouTube, **Summarize video** reads the subtitles.
-- **Your own buttons** with an instruction for the AI, such as *Short summary*, *Detailed summary* or *Key points*.
+- **Your own buttons** with an instruction for the AI, such as *Summary*, *Critique* or *What is it about?*.
 - **Many providers:** OpenRouter (default), OpenAI, Anthropic, Venice.ai, [Routstr](https://routstr.com/), Ollama (local) and any **OpenAI-compatible API** (LM Studio, LiteLLM, Groq and others). The API address of each provider is shown in the settings.
 - **Price per 1M tokens** in the model list, and the cost of each answer.
 - **Compare models:** click *Compare* under an answer to ask another model. The answers appear in tabs.

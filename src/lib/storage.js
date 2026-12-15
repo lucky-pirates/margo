@@ -6,8 +6,9 @@ const BUTTONS = {
   en: [
     {
       id: 'btn-short',
-      name: 'Short summary',
-      prompt: 'Write a short summary of the page content in 3 to 5 sentences.',
+      name: 'Summary',
+      prompt:
+        'Write the point of the article in at most 3 short sentences. Then summarize the key ideas of the text in short paragraphs.',
       useContext: true,
     },
     {
@@ -18,17 +19,26 @@ const BUTTONS = {
       useContext: true,
     },
     {
+      id: 'btn-critique',
+      name: 'Critique',
+      prompt:
+        'Write a short critique of the text or its context based on the quality of the content. It can be positive too, not only negative.',
+      useContext: true,
+    },
+    {
       id: 'btn-points',
-      name: 'Key points',
-      prompt: 'List the most important points of the page content as a short list.',
+      name: 'What is it about?',
+      prompt:
+        'Explain the topic of the text to someone who knows little or nothing about it: briefly introduce them to the subject, then explain the aspects of the content in relation to the topic. At the end give a short critique (positive or negative, whichever the context calls for more).',
       useContext: true,
     },
   ],
   sk: [
     {
       id: 'btn-short',
-      name: 'Krátke zhrnutie',
-      prompt: 'Urob krátke zhrnutie obsahu stránky v 3 až 5 vetách.',
+      name: 'Zhrnutie',
+      prompt:
+        'Napíš pointu článku do max. 3 krátkych viet. Potom zhrň kľúčové myšlienky textu do krátkych odstavcov.',
       useContext: true,
     },
     {
@@ -39,13 +49,29 @@ const BUTTONS = {
       useContext: true,
     },
     {
+      id: 'btn-critique',
+      name: 'Kritika',
+      prompt:
+        'Napíš krátku kritiku textu respektive kontextu podľa kvality obsahu. Môže byť aj pozitívna, nie len negatívna.',
+      useContext: true,
+    },
+    {
       id: 'btn-points',
-      name: 'Kľúčové body',
-      prompt: 'Vypíš najdôležitejšie body obsahu stránky ako stručný zoznam.',
+      name: 'O čo ide?',
+      prompt:
+        'Vysvetli tému, ktorou sa text zaoberá ako človeku, ktorý vie o téme veľmi málo alebo nič tak, že ho v krátkosti uvedieš do problematiky a potom mu vysvetlíš aspekty obsahu vzhľadom na tému. Na záver daj krátku kritiku (môže byť pozitívna alebo negatívna, podľa toho, čo je viac vzhľadom na kontext potrebné).',
       useContext: true,
     },
   ],
 };
+
+/** Built-in buttons of earlier versions: when still unedited, they are replaced by the current ones. */
+const OLD_BUTTONS = [
+  ['btn-short', 'Short summary', 'Write a short summary of the page content in 3 to 5 sentences.'],
+  ['btn-short', 'Krátke zhrnutie', 'Urob krátke zhrnutie obsahu stránky v 3 až 5 vetách.'],
+  ['btn-points', 'Key points', 'List the most important points of the page content as a short list.'],
+  ['btn-points', 'Kľúčové body', 'Vypíš najdôležitejšie body obsahu stránky ako stručný zoznam.'],
+];
 
 const YOUTUBE_PROMPT = {
   en: 'Summarize this YouTube video from its subtitles: what it is about, the main points and conclusions. If subtitles are not available, say so and summarize at least the video description.',
@@ -128,9 +154,10 @@ export async function saveSettings(patch) {
 function localizeBuiltins(settings) {
   const lang = uiKey(settings.uiLanguage);
   settings.buttons = settings.buttons.map((b) => {
-    const untouched = Object.values(BUTTONS).some((list) =>
-      list.some((d) => d.id === b.id && d.name === b.name && d.prompt === b.prompt),
-    );
+    const untouched =
+      Object.values(BUTTONS).some((list) =>
+        list.some((d) => d.id === b.id && d.name === b.name && d.prompt === b.prompt),
+      ) || OLD_BUTTONS.some(([id, name, prompt]) => id === b.id && name === b.name && prompt === b.prompt);
     const target = BUTTONS[lang].find((d) => d.id === b.id);
     return untouched && target ? { ...b, name: target.name, prompt: target.prompt } : b;
   });

@@ -1,0 +1,869 @@
+import {
+  getSettings,
+  saveSettings,
+  defaultButtons,
+  portableSettings,
+  importSettings,
+  syncNow,
+  newId,
+  deleteAllConversations,
+  syncHistory,
+} from '../lib/storage.js';
+import { getFolder, setFolder, forgetFolder, folderAccess } from '../lib/history-folder.js';
+import {
+  vaultStatus,
+  setupVault,
+  unlock,
+  lock,
+  getKeys,
+  saveKeys,
+  resetVault,
+  setRequirePassword,
+  passkeyAvailable,
+  enablePasskey,
+  disablePasskey,
+  unlockWithPasskey,
+  syncVault,
+} from '../lib/vault.js';
+import { t, setLang, applyI18n } from '../lib/i18n.js';
+import { $, today, downloadText } from '../ui/dom.js';
+import { GITHUB_URL, ROUTSTR_CONFIDENTIAL_URL } from '../lib/about.js';
+import { playSpeech, OPENAI_VOICES } from '../lib/speech.js';
+import {
+  PROVIDERS,
+  PROVIDER_ORDER,
+  listModels,
+  formatPrice,
+  configureProviders,
+  modelKey as mkey,
+  loadModelInfo,
+  modelLabel,
+} from '../lib/providers.js';
+import { allLanguages } from '../lib/languages.js';
+
+let settings;
+let saveTimer;
+
+function flashSaved() {
+  const s = $('saved');
+  s.classList.remove('hidden');
+  clearTimeout(s._t);
+  s._t = setTimeout(() => s.classList.add('hidden'), 1200);
+}
+
+let pending = {};
+function saveSoon(patch) {
+  Object.assign(settings, patch);
+  Object.assign(pending, patch);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const toSave = pending;
+    pending = {};
+    settings = await saveSettings(toSave);
+    flashSaved();
+    if (toSave.providers) {
+      configureProviders(settings);
+      renderModelTabs();
+      renderNav();
+    }
+  }, 400);
+}
+
+// ---------------------------------------------------------------- answers
+
+function initAnswers() {
+  const sel = $('language');
+  sel.append(new Option(t('Automatic (language of the question)'), 'auto'));
+  for (const l of allLanguages()) {
+    sel.append(new Option(l.name === l.english ? l.name : `${l.name} – ${l.english}`, l.code));
+  }
+  sel.value = settings.language;
+  sel.addEventListener('change', () => saveSoon({ language: sel.value }));
+
+  $('system-prompt').value = settings.systemPrompt || '';
+  $('system-prompt').addEventListener('input', (e) => saveSoon({ systemPrompt: e.target.value }));
+
+  $('web-search').checked = settings.webSearch !== false;
+  $('web-search').addEventListener('change', (e) => saveSoon({ webSearch: e.target.checked }));
+
+  $('max-context').value = settings.maxContextChars;
+  $('max-context').addEventListener('change', (e) => {
+    const v = Math.max(5000, Number(e.target.value) || 100000);
+    e.target.value = v;
+    saveSoon({ maxContextChars: v });
+  });
+}
+
+// ---------------------------------------------------------------- models
+
+const mstate = { provider: 'openrouter', models: [], info: {} };
+async function loadInfo() {
+  mstate.info = await loadModelInfo();
+}
+
+const favLabel = (f) => modelLabel(mstate.info, f.provider, f.model);
+
+function renderFavs() {
+  const box = $('fav-list');
+  box.textContent = '';
+  for (const f of settings.favoriteModels) {
+    const chip = document.createElement('span');
+    chip.className = 'fav';
+    chip.append(favLabel(f));
+    const price = document.createElement('span');
+    price.className = 'price';
+    price.textContent = formatPrice(mstate.info[mkey(f.provider, f.model)]);
+    const x = document.createElement('button');
+    x.textContent = '✕';
+    x.title = t('Remove from list');
+    x.disabled = settings.favoriteModels.length === 1;
+    x.addEventListener('click', () => toggleFav(f.provider, f.model));
+    chip.append(price, x);
+    box.append(chip);
+  }
+}
+
+function toggleFav(provider, model) {
+  const favs = settings.favoriteModels;
+  const i = favs.findIndex((f) => f.provider === provider && f.model === model);
+  if (i >= 0) {
+    if (favs.length === 1) return;
+    favs.splice(i, 1);
+  } else {
+    favs.push({ provider, model });
+  }
+  const patch = { favoriteModels: favs };
+  const sel = settings.selectedModels[0];
+  if (!favs.some((f) => f.provider === sel.provider && f.model === sel.model)) patch.selectedModels = [favs[0]];
+  saveSoon(patch);
+  renderFavs();
+  renderModelList();
+}
+
+function renderModelTabs() {
+  const tabs = $('model-tabs');
+  tabs.textContent = '';
+  for (const p of PROVIDER_ORDER) {
+    const b = document.createElement('button');
+    b.textContent = PROVIDERS[p].name;
+    if (p === mstate.provider) b.className = 'active';
+    b.addEventListener('click', () => {
+      mstate.provider = p;
+      renderModelTabs();
+      loadModelList(false);
+    });
+    tabs.append(b);
+  }
+}
+
+async function loadModelList(force) {
+  const provider = mstate.provider;
+  const status = $('model-status');
+  status.textContent = t('Loading models…');
+  mstate.models = [];
+  renderModelList();
+  try {
+    const keys = await getKeys();
+    const apiKey = keys?.[provider];
+    if (!apiKey && (provider === 'openai' || provider === 'anthropic')) {
+      throw new Error(t('To load {name} models, first save the API key (below) and unlock the keys.', { name: PROVIDERS[provider].name }));
+    }
+    const models = await listModels(provider, apiKey, settings, force);
+    if (provider !== mstate.provider) return;
+    mstate.models = models;
+    await loadInfo();
+    status.textContent = t('{n} models', { n: models.length });
+    renderModelList();
+    renderFavs();
+  } catch (err) {
+    if (provider === mstate.provider) status.textContent = `⚠ ${err.message}`;
+  }
+}
+
+function renderModelList() {
+  const list = $('model-list');
+  list.textContent = '';
+  const q = $('model-search').value.trim().toLowerCase();
+  let models = mstate.models.filter((m) => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
+  if ($('model-sort').value === 'price') {
+    const p = (m) => (m.input == null ? Infinity : m.input + m.output * 3);
+    models = [...models].sort((a, b) => p(a) - p(b));
+  }
+  for (const m of models.slice(0, 600)) {
+    const li = document.createElement('li');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = settings.favoriteModels.some((f) => f.provider === mstate.provider && f.model === m.id);
+    const text = document.createElement('div');
+    text.className = 'm-text';
+    const name = document.createElement('div');
+    name.textContent = m.name;
+    const meta = document.createElement('div');
+    meta.className = 'm-meta';
+    meta.textContent = [formatPrice(m), m.context ? t('{n}k context', { n: Math.round(m.context / 1000) }) : '', m.id !== m.name ? m.id : '']
+      .filter(Boolean)
+      .join(' · ');
+    text.append(name, meta);
+    li.append(cb, text);
+    li.addEventListener('click', (e) => {
+      if (e.target !== cb) cb.checked = !cb.checked;
+      toggleFav(mstate.provider, m.id);
+    });
+    list.append(li);
+  }
+}
+
+async function initModels() {
+  await loadInfo();
+  renderFavs();
+  renderModelTabs();
+  $('model-search').addEventListener('input', renderModelList);
+  $('model-sort').addEventListener('change', renderModelList);
+  $('model-refresh').addEventListener('click', () => loadModelList(true));
+  loadModelList(false);
+}
+
+// ---------------------------------------------------------------- look
+
+function initLook() {
+  const r = $('font-size');
+  const show = () => {
+    $('font-size-val').textContent = `${r.value} px`;
+    $('font-preview').style.fontSize = `${r.value}px`;
+  };
+  r.value = settings.fontSize || 14;
+  show();
+  r.addEventListener('input', () => {
+    show();
+    saveSoon({ fontSize: Number(r.value) });
+  });
+}
+
+// ---------------------------------------------------------------- read aloud
+
+function initTts() {
+  // Dictation engine
+  const stt = $('stt-engine');
+  stt.value = settings.sttEngine || 'browser';
+  const showStt = () => $('stt-model-field').classList.toggle('hidden', stt.value !== 'custom');
+  showStt();
+  stt.addEventListener('change', () => {
+    showStt();
+    saveSoon({ sttEngine: stt.value });
+  });
+  $('dictation-silence').value = settings.dictationSilence ?? 8;
+  $('dictation-silence').addEventListener('change', (e) => {
+    const v = Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0)));
+    e.target.value = v;
+    saveSoon({ dictationSilence: v });
+  });
+  $('dictation-after').value = settings.dictationAutoSend ? 'send' : 'stay';
+  $('dictation-after').addEventListener('change', (e) => saveSoon({ dictationAutoSend: e.target.value === 'send' }));
+  $('stt-model').value = settings.sttModel || '';
+  $('stt-model').addEventListener('change', (e) => saveSoon({ sttModel: e.target.value.trim() }));
+
+  // Reading-aloud engine
+  const engine = $('tts-engine');
+  engine.value = settings.ttsEngine || 'browser';
+  const showEngine = () => {
+    $('tts-browser').classList.toggle('hidden', engine.value !== 'browser');
+    $('tts-azure').classList.toggle('hidden', engine.value !== 'azure');
+    $('tts-ai').classList.toggle('hidden', engine.value !== 'openai' && engine.value !== 'custom');
+    $('tts-model-field').classList.toggle('hidden', engine.value !== 'custom');
+  };
+  showEngine();
+  engine.addEventListener('change', () => {
+    showEngine();
+    saveSoon({ ttsEngine: engine.value });
+  });
+  $('azure-region').value = settings.azureRegion || '';
+  $('azure-region').addEventListener('change', (e) => saveSoon({ azureRegion: e.target.value.trim() }));
+  $('azure-voice').value = settings.azureVoice || '';
+  $('azure-voice').addEventListener('change', (e) => saveSoon({ azureVoice: e.target.value.trim() }));
+  $('azure-key-save').addEventListener('click', async () => {
+    const v = $('azure-key').value.trim();
+    if (!v) return;
+    try {
+      const keys = (await getKeys()) || {};
+      keys.azure = v;
+      await saveKeys(keys);
+      $('azure-key').value = '';
+      $('azure-key-status').textContent = t('Keys saved ✓');
+    } catch (err) {
+      $('azure-key-status').textContent = `⚠ ${err.message}`;
+    }
+    setTimeout(() => ($('azure-key-status').textContent = ''), 3000);
+  });
+  const aiVoice = $('tts-ai-voice');
+  for (const v of OPENAI_VOICES) aiVoice.append(new Option(v, v));
+  aiVoice.value = settings.ttsAiVoice || 'alloy';
+  aiVoice.addEventListener('change', () => saveSoon({ ttsAiVoice: aiVoice.value }));
+  $('tts-model').value = settings.ttsModel || '';
+  $('tts-model').addEventListener('change', (e) => saveSoon({ ttsModel: e.target.value.trim() }));
+
+  // Browser voices
+  const sel = $('tts-voice');
+  const all = $('tts-all');
+  const fill = () => {
+    const voices = speechSynthesis.getVoices();
+    const lang = (settings.language && settings.language !== 'auto' ? settings.language : navigator.language).slice(0, 2);
+    const list = all.checked ? voices : voices.filter((v) => v.lang.toLowerCase().startsWith(lang));
+    sel.textContent = '';
+    sel.append(new Option(t('Automatic (by answer language)'), ''));
+    for (const v of list.sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name))) {
+      sel.append(new Option(`${v.name} (${v.lang})`, v.name));
+    }
+    if (settings.ttsVoice && !list.some((v) => v.name === settings.ttsVoice) && voices.some((v) => v.name === settings.ttsVoice)) {
+      all.checked = true;
+      return fill();
+    }
+    sel.value = settings.ttsVoice || '';
+  };
+  fill();
+  speechSynthesis.onvoiceschanged = fill;
+  all.addEventListener('change', fill);
+  sel.addEventListener('change', () => saveSoon({ ttsVoice: sel.value }));
+  $('language').addEventListener('change', () => setTimeout(fill, 500));
+
+  const rate = $('tts-rate');
+  rate.value = settings.ttsRate || 1;
+  $('tts-rate-val').textContent = `${Number(rate.value).toFixed(1)}×`;
+  rate.addEventListener('input', () => {
+    $('tts-rate-val').textContent = `${Number(rate.value).toFixed(1)}×`;
+    saveSoon({ ttsRate: Number(rate.value) });
+  });
+
+  let stopTest = null;
+  $('tts-test').addEventListener('click', async () => {
+    speechSynthesis.cancel();
+    stopTest?.();
+    const sample = t('Hello, this is how my voice sounds when reading answers.');
+    if (engine.value !== 'browser') {
+      const keys = (await getKeys()) || {};
+      stopTest = playSpeech(
+        sample,
+        { engine: engine.value, apiKey: keys[engine.value], settings: { ...settings, ttsRate: Number(rate.value) } },
+        () => (stopTest = null),
+        (err) => alert(err.message),
+      );
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(sample);
+    const v = speechSynthesis.getVoices().find((x) => x.name === sel.value);
+    if (v) {
+      u.voice = v;
+      u.lang = v.lang;
+    }
+    u.rate = Number(rate.value);
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------------------------------------------------------------- buttons
+
+function renderButtons() {
+  const box = $('buttons');
+  box.textContent = '';
+  settings.buttons.forEach((b, i) => {
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.value = b.name;
+    name.placeholder = t('Button name');
+    name.addEventListener('input', () => {
+      b.name = name.value;
+      saveSoon({ buttons: settings.buttons });
+    });
+
+    const prompt = document.createElement('textarea');
+    prompt.rows = 2;
+    prompt.value = b.prompt;
+    prompt.placeholder = t('Instruction for the AI, e.g. “Make a short summary of the page.”');
+    prompt.addEventListener('input', () => {
+      b.prompt = prompt.value;
+      saveSoon({ buttons: settings.buttons });
+    });
+
+    const check = document.createElement('label');
+    check.className = 'check';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = b.useContext !== false;
+    cb.addEventListener('change', () => {
+      b.useContext = cb.checked;
+      saveSoon({ buttons: settings.buttons });
+    });
+    check.append(cb, t('Add the content of the open page (even when context is off in the panel)'));
+
+    const vis = document.createElement('label');
+    vis.className = 'check';
+    const vcb = document.createElement('input');
+    vcb.type = 'checkbox';
+    vcb.checked = b.visible !== false;
+    vcb.addEventListener('change', () => {
+      b.visible = vcb.checked;
+      saveSoon({ buttons: settings.buttons });
+    });
+    vis.append(vcb, t('Show in panel'));
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-actions';
+    const mk = (label, title, fn, disabled = false) => {
+      const btn = document.createElement('button');
+      btn.className = 'small';
+      btn.textContent = label;
+      btn.title = title;
+      btn.disabled = disabled;
+      btn.addEventListener('click', fn);
+      return btn;
+    };
+    actions.append(
+      mk('↑', t('Move up'), () => move(i, -1), i === 0),
+      mk('↓', t('Move down'), () => move(i, 1), i === settings.buttons.length - 1),
+      mk('🗑', t('Remove'), () => {
+        settings.buttons.splice(i, 1);
+        saveSoon({ buttons: settings.buttons });
+        renderButtons();
+      }),
+    );
+
+    row.append(name, actions, prompt, vis, check);
+    box.append(row);
+  });
+}
+
+function move(i, d) {
+  const arr = settings.buttons;
+  [arr[i], arr[i + d]] = [arr[i + d], arr[i]];
+  saveSoon({ buttons: arr });
+  renderButtons();
+}
+
+function initButtons() {
+  $('yt-button').checked = settings.youtubeButton !== false;
+  $('yt-button').addEventListener('change', (e) => saveSoon({ youtubeButton: e.target.checked }));
+  $('yt-prompt').value = settings.youtubePrompt || '';
+  $('yt-prompt').addEventListener('input', (e) => saveSoon({ youtubePrompt: e.target.value }));
+  renderButtons();
+  $('add-button').addEventListener('click', () => {
+    settings.buttons.push({ id: newId('btn'), name: t('New button'), prompt: '', useContext: true });
+    saveSoon({ buttons: settings.buttons });
+    renderButtons();
+    const rows = $('buttons').querySelectorAll('.btn-row input[type=text]');
+    rows[rows.length - 1]?.select();
+  });
+  $('reset-buttons').addEventListener('click', () => {
+    settings.buttons = defaultButtons(settings.uiLanguage);
+    saveSoon({ buttons: settings.buttons });
+    renderButtons();
+  });
+}
+
+// ---------------------------------------------------------------- vault
+
+async function renderVault() {
+  const st = await vaultStatus();
+  $('vault-setup').classList.add('hidden');
+  $('vault-locked').classList.add('hidden');
+  $('vault-unlocked').classList.add('hidden');
+  let text;
+  if (!st.exists) {
+    text = t('Keys are not set yet. Choose a password first.');
+    $('vault-setup').classList.remove('hidden');
+  } else if (st.mode === 'local') {
+    text = t('⚠ Keys are stored without a password.');
+    $('vault-unlocked').classList.remove('hidden');
+    $('lock').classList.add('hidden');
+  } else if (!st.unlocked) {
+    text = t('🔒 Keys are locked with a password.');
+    $('vault-locked').classList.remove('hidden');
+  } else {
+    text = t('🔓 Keys are protected by a password and unlocked now.');
+    $('vault-unlocked').classList.remove('hidden');
+    $('lock').classList.remove('hidden');
+  }
+  $('vault-status').textContent = text;
+  renderSyncInfo(st);
+  const showRequire = st.exists && st.mode === 'password';
+  $('require-password-line').classList.toggle('hidden', !showRequire);
+  $('require-password').checked = st.requirePassword !== false;
+  $('require-password').disabled = !st.unlocked && st.requirePassword !== false;
+  const canPasskey = showRequire && passkeyAvailable();
+  $('passkey-line').classList.toggle('hidden', !canPasskey || !st.unlocked);
+  $('passkey-on').classList.toggle('hidden', !!st.passkey);
+  $('passkey-off').classList.toggle('hidden', !st.passkey);
+  $('passkey-status').textContent = st.passkey ? t('✓ On for this computer') : '';
+  $('unlock-passkey').classList.toggle('hidden', !(canPasskey && st.passkey));
+  await renderProviders(st);
+}
+
+function renderSyncInfo(st) {
+  const box = $('vault-sync-info');
+  const syncOn = settings.syncSettings !== false;
+  let text;
+  let cls;
+  if (!syncOn) {
+    text = t('🔁 Key sync: OFF. Sync between computers is turned off in General.');
+    cls = 'off';
+  } else if (st.exists && st.mode === 'password') {
+    text = t('🔁 Key sync: ON. The keys are protected by a password, so their encrypted copy is synced to your other computers. Unlock them there with the same password.');
+    cls = 'on';
+  } else {
+    text = t('🔁 Key sync: OFF. Keys are synced only when they are protected by a password. Set a password to sync them.');
+    cls = 'off';
+  }
+  box.textContent = text;
+  box.className = `sync-info ${cls}`;
+}
+
+let providersRender = 0;
+async function renderProviders(st) {
+  const box = $('providers');
+  const run = ++providersRender;
+  const usable = st.exists && (st.mode === 'local' || st.unlocked);
+  const keys = usable ? (await getKeys()) || {} : {};
+  if (run !== providersRender) return; // a newer render started meanwhile
+  const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.provider));
+  box.textContent = '';
+  const el = (tag, props = {}, ...kids) => {
+    const n = Object.assign(document.createElement(tag), props);
+    n.append(...kids.filter(Boolean));
+    return n;
+  };
+  const saveProvider = (p, patch) =>
+    saveSoon({ providers: { ...settings.providers, [p]: { ...(settings.providers?.[p] || {}), ...patch } } });
+
+  for (const p of PROVIDER_ORDER) {
+    const info = PROVIDERS[p];
+    const details = el('details', { className: 'provider' + (usable || !info.needsKey ? '' : ' disabled') });
+    details.dataset.provider = p;
+    details.id = `provider-${p}`;
+    if (open.has(p) || (p === 'openrouter' && usable && !Object.keys(keys).length)) details.open = true;
+
+    let state = '';
+    if (keys[p]) state = t('key saved');
+    else if (p === 'ollama') state = t('local, no key');
+    else if (info.editableUrl && settings.providers?.[p]?.baseUrl) state = settings.providers[p].baseUrl;
+    const summary = el(
+      'summary',
+      {},
+      el('strong', { textContent: info.name }),
+      state ? el('span', { className: 'tag', textContent: state }) : null,
+    );
+    details.append(summary);
+    const body = el('div', { className: 'provider-body' });
+    details.append(body);
+    if (info.keyUrl) {
+      body.append(el('a', { href: info.keyUrl, target: '_blank', className: 'key-link', textContent: t('Get an API key') }));
+    }
+
+    if (p === 'routstr') {
+      body.append(el('p', { className: 'hint', textContent: t('Routstr is a marketplace of independent AI nodes. You pay per request in bitcoin (Lightning or Cashu), with no account. The API key is a Cashu token or an sk- key from the node. The address can be any node from the list on routstr.com/providers.') }));
+    }
+    if (!info.editableUrl) {
+      body.append(el('p', { className: 'api-url' }, `${t('API address')}: `, el('code', { textContent: info.baseUrl })));
+    } else {
+      if (p === 'custom') {
+        body.append(el('p', { className: 'hint', textContent: t('Any OpenAI-compatible API, e.g. LM Studio, LiteLLM, Groq, Mistral or your own server. The address usually ends with /v1.') }));
+        const name = el('input', { type: 'text', value: settings.providers?.custom?.name || '', placeholder: t('Name, e.g. My server') });
+        name.addEventListener('change', () => {
+          saveProvider('custom', { name: name.value.trim() });
+          summary.querySelector('strong').textContent = name.value.trim() || t('Custom API');
+        });
+        body.append(el('label', { className: 'field' }, el('span', { textContent: t('Name') }), name));
+      }
+      const url = el('input', {
+        type: 'url',
+        value: settings.providers?.[p]?.baseUrl || info.baseUrl,
+        placeholder: info.baseUrl || 'https://example.com/v1',
+      });
+      url.addEventListener('change', () => saveProvider(p, { baseUrl: url.value.trim() }));
+      body.append(el('label', { className: 'field' }, el('span', { textContent: t('API address') }), url));
+      if (p === 'custom') {
+        const models = el('input', {
+          type: 'text',
+          value: settings.providers?.custom?.models || '',
+          placeholder: t('e.g. llama-3.3-70b, qwen3-32b'),
+        });
+        models.addEventListener('change', () => saveProvider('custom', { models: models.value }));
+        body.append(
+          el('label', { className: 'field' }, el('span', { textContent: t('Models (optional, separated by commas, when the API does not list them)') }), models),
+        );
+      } else if (p === 'ollama') {
+        body.append(el('p', { className: 'hint', textContent: t('Ollama needs no key. To accept requests from the browser, set the system variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.') }));
+      }
+    }
+    if (p !== 'ollama') {
+      const input = el('input', {
+        type: 'password',
+        placeholder: keys[p] ? t('•••••••• (leave empty to keep it)') : p === 'custom' ? t('API key (optional)') : t('API key'),
+        disabled: !usable,
+        autocomplete: 'off',
+      });
+      input.dataset.provider = p;
+      body.append(el('label', { className: 'field' }, el('span', { textContent: t('API key') }), input));
+      if (keys[p]) {
+        const rm = el('button', { className: 'small danger', textContent: t('Remove key') });
+        rm.addEventListener('click', async () => {
+          const k = (await getKeys()) || {};
+          delete k[p];
+          await saveKeys(k);
+          renderVault();
+        });
+        body.append(rm);
+      }
+    }
+    box.append(details);
+  }
+  $('save-keys').disabled = !usable;
+  renderNav();
+}
+
+function initVault() {
+  $('set-password').addEventListener('click', async () => {
+    const a = $('new-password').value;
+    const b = $('new-password2').value;
+    if (a.length < 6) return alertInline(t('The password must have at least 6 characters.'));
+    if (a !== b) return alertInline(t('The passwords do not match.'));
+    await setupVault(a);
+    $('new-password').value = $('new-password2').value = '';
+    renderVault();
+  });
+  $('no-password').addEventListener('click', async () => {
+    await setupVault('');
+    renderVault();
+  });
+  const doUnlock = async () => {
+    const ok = await unlock($('unlock-password').value);
+    $('unlock-password').value = '';
+    if (!ok) $('unlock-password').placeholder = t('Wrong password');
+    renderVault();
+  };
+  $('unlock').addEventListener('click', doUnlock);
+  $('unlock-password').addEventListener('keydown', (e) => e.key === 'Enter' && doUnlock());
+  $('unlock-passkey').addEventListener('click', async () => {
+    try {
+      if (!(await unlockWithPasskey())) alertInline(t('Unlocking failed. Use the password.'));
+    } catch (err) {
+      if (err.name !== 'NotAllowedError') alertInline(err.message);
+    }
+    renderVault();
+  });
+  $('passkey-on').addEventListener('click', async () => {
+    try {
+      await enablePasskey();
+    } catch (err) {
+      alertInline(err.name === 'NotAllowedError' ? t('Cancelled.') : err.message);
+    }
+    renderVault();
+  });
+  $('passkey-off').addEventListener('click', async () => {
+    await disablePasskey();
+    renderVault();
+  });
+  $('forgot').addEventListener('click', async () => {
+    if (!confirm(t('Delete all saved API keys and set a new password?'))) return;
+    await resetVault();
+    renderVault();
+  });
+  $('require-password').addEventListener('change', async (e) => {
+    try {
+      await setRequirePassword(e.target.checked);
+    } catch (err) {
+      alertInline(err.message);
+    }
+    renderVault();
+  });
+  $('lock').addEventListener('click', async () => {
+    await lock();
+    renderVault();
+  });
+  $('change-password').addEventListener('click', () => {
+    $('vault-unlocked').classList.add('hidden');
+    $('vault-setup').classList.remove('hidden');
+    $('no-password').parentElement.classList.add('hidden');
+  });
+  $('save-keys').addEventListener('click', async () => {
+    const keys = (await getKeys()) || {};
+    let changed = 0;
+    document.querySelectorAll('#providers input[data-provider]').forEach((inp) => {
+      const v = inp.value.trim();
+      if (v) {
+        keys[inp.dataset.provider] = v;
+        changed++;
+      }
+    });
+    await saveKeys(keys);
+    $('keys-status').textContent = changed ? t('Keys saved ✓') : t('Nothing changed.');
+    setTimeout(() => ($('keys-status').textContent = ''), 2500);
+    renderVault();
+  });
+}
+
+function alertInline(text) {
+  $('vault-status').textContent = `⚠ ${text}`;
+}
+
+// ---------------------------------------------------------------- history
+
+async function renderHistoryFolder() {
+  const folder = await getFolder();
+  const access = folder ? await folderAccess(folder) : 'denied';
+  $('history-folder-state').textContent = !folder
+    ? t('No folder is set: the history stays on this computer.')
+    : access === 'granted'
+      ? t('Folder: {name}', { name: folder.name })
+      : t('Folder: {name} (click “Sync now” to allow access again)', { name: folder.name });
+  $('history-folder-pick').textContent = folder ? t('Choose another folder') : t('Choose folder');
+  $('history-folder-sync').classList.toggle('hidden', !folder);
+  $('history-folder-forget').classList.toggle('hidden', !folder);
+}
+
+async function syncFolderNow() {
+  try {
+    if ((await folderAccess(await getFolder(), true)) !== 'granted') return;
+    await syncHistory();
+    $('history-status').textContent = t('History synced with the folder.');
+  } catch (err) {
+    $('history-status').textContent = err.message;
+  }
+  renderHistoryFolder();
+}
+
+function initHistory() {
+  renderHistoryFolder();
+  $('history-folder-pick').addEventListener('click', async () => {
+    let handle;
+    try {
+      handle = await window.showDirectoryPicker({ id: 'margo-history', mode: 'readwrite' });
+    } catch {
+      return; // cancelled
+    }
+    await setFolder(handle);
+    await syncFolderNow();
+  });
+  $('history-folder-sync').addEventListener('click', syncFolderNow);
+  $('history-folder-forget').addEventListener('click', async () => {
+    await forgetFolder();
+    $('history-status').textContent = '';
+    renderHistoryFolder();
+  });
+  $('clear-history').addEventListener('click', async () => {
+    if (!confirm(t('Really delete the whole chat history?'))) return;
+    await deleteAllConversations();
+    $('history-status').textContent = t('History deleted.');
+  });
+}
+
+// ---------------------------------------------------------------- general: language, sync, backup
+
+function initGeneral() {
+  const ui = $('ui-language');
+  ui.value = settings.uiLanguage === 'sk' ? 'sk' : 'en';
+  ui.addEventListener('change', async () => {
+    clearTimeout(saveTimer);
+    const patch = { ...pending, uiLanguage: ui.value }; // built-in button texts follow the language by themselves
+    pending = {};
+    await saveSettings(patch);
+    location.reload();
+  });
+
+  $('sync-settings').checked = settings.syncSettings !== false;
+  $('sync-settings').addEventListener('change', async (e) => {
+    settings = await saveSettings({ syncSettings: e.target.checked });
+    flashSaved();
+    renderVault();
+    if (e.target.checked) syncNow().then(syncVault).catch(() => {});
+  });
+
+  $('export-settings').addEventListener('click', () => {
+    const data = { app: 'margo', version: chrome.runtime.getManifest().version, exported: new Date().toISOString(), settings: portableSettings(settings) };
+    downloadText(JSON.stringify(data, null, 2), `margo-settings-${today()}.json`, 'application/json');
+  });
+  $('import-settings').addEventListener('click', () => $('import-file').click());
+  $('import-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let ok = false;
+    try {
+      ok = await importSettings(JSON.parse(await file.text()));
+    } catch {
+      ok = false;
+    }
+    $('backup-status').textContent = ok ? t('Settings imported ✓') : t('This file does not contain Margo settings.');
+    if (ok) setTimeout(() => location.reload(), 900);
+  });
+}
+
+// ---------------------------------------------------------------- navigation
+
+function renderNav() {
+  const nav = $('nav');
+  nav.textContent = '';
+  for (const sec of document.querySelectorAll('.page section[id]')) {
+    const a = document.createElement('a');
+    a.href = `#${sec.id}`;
+    a.textContent = sec.querySelector('h2').textContent;
+    a.dataset.section = sec.id;
+    nav.append(a);
+    if (sec.id === 'providers-section') {
+      const sub = document.createElement('div');
+      sub.className = 'nav-sub';
+      for (const p of PROVIDER_ORDER) {
+        const s = document.createElement('a');
+        s.href = `#provider-${p}`;
+        s.textContent = PROVIDERS[p].name;
+        s.addEventListener('click', () => {
+          const d = $(`provider-${p}`);
+          if (d) d.open = true;
+        });
+        sub.append(s);
+      }
+      nav.append(sub);
+    }
+  }
+  markActiveNav();
+}
+
+function markActiveNav() {
+  const secs = [...document.querySelectorAll('.page section[id]')];
+  let current = secs[0]?.id;
+  for (const sec of secs) if (sec.getBoundingClientRect().top < 120) current = sec.id;
+  document.querySelectorAll('#nav > a').forEach((a) => a.classList.toggle('active', a.dataset.section === current));
+}
+
+// ---------------------------------------------------------------- about
+
+/** Link to the source code; leave empty until the GitHub repository exists. */
+function initAbout() {
+  $('about-version').textContent = `Margo ${chrome.runtime.getManifest().version}`;
+  $('about-by').textContent = t('made by');
+  const links = { 'link-github': GITHUB_URL, 'link-routstr-confidential': ROUTSTR_CONFIDENTIAL_URL };
+  for (const [cls, url] of Object.entries(links)) document.querySelectorAll(`.${cls}`).forEach((a) => (a.href = url));
+}
+
+async function init() {
+  settings = await getSettings();
+  setLang(settings.uiLanguage);
+  configureProviders(settings);
+  applyI18n();
+  window.addEventListener('scroll', markActiveNav, { passive: true });
+  initGeneral();
+  initAbout();
+  initAnswers();
+  initModels();
+  initLook();
+  initTts();
+  initButtons();
+  initVault();
+  initHistory();
+  await renderVault();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' || (area === 'local' && changes.vault)) renderVault();
+  });
+}
+
+init();

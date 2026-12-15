@@ -1,0 +1,11 @@
+{
+  "appName": {
+    "message": "Margo"
+  },
+  "appDesc": {
+    "message": "AI chat in the side panel that knows the open page: summaries, questions, YouTube subtitles."
+  },
+  "openApp": {
+    "message": "Open Margo"
+  }
+}

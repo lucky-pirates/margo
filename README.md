@@ -1,2 +1,85 @@
-# margo
-AI assistant in the browser side panel (Edge, Chrome) that works with the page you are reading. Bring your own API key: OpenRouter, OpenAI, Routstr, Ollama and more.
+# Margo
+
+**An AI assistant in the browser side panel (Microsoft Edge, Google Chrome) that works with the page you are reading.**
+
+Margo opens next to any page. Ask questions, summarize an article or a YouTube video, attach images, PDFs and text files, and compare answers from different models. You choose the AI provider and pay it directly. Margo has no servers of its own and no analytics.
+
+<p align="center">
+  <img src="docs/screenshots/answer.png" width="280" alt="An answer in the side panel">
+  &nbsp;
+  <img src="docs/screenshots/compare-dark.png" width="280" alt="Two models compared in tabs, dark mode">
+  &nbsp;
+  <img src="docs/screenshots/compare-menu.png" width="280" alt="Choosing a model to compare with">
+</p>
+
+## Features
+
+- **Chat in the side panel** with streamed answers, chat history and search in the history.
+- **Page context:** one click lets the answer use the content of the open page. On YouTube, **Summarize video** reads the subtitles.
+- **Your own buttons** with an instruction for the AI, such as *Short summary*, *Detailed summary* or *Key points*.
+- **Many providers:** OpenRouter (default), OpenAI, Anthropic, Venice.ai, [Routstr](https://routstr.com/), Ollama (local) and any **OpenAI-compatible API** (LM Studio, LiteLLM, Groq and others). The API address of each provider is shown in the settings.
+- **Price per 1M tokens** in the model list, and the cost of each answer.
+- **Compare models:** click *Compare* under an answer to ask another model. The answers appear in tabs.
+- **Thinking** (reasoning) on demand, and **web search** that the AI uses when it needs to, with sources under the answer.
+- **Attachments:** images (also pasted with Ctrl+V), PDFs and text files.
+- **Voice:** dictation that stops by itself after a pause you set, reading aloud, and an option to read every new answer aloud automatically, using the browser's voices or an AI provider (OpenAI, Azure Speech, custom API).
+- **English and Slovak** interface, light and dark mode, adjustable font size.
+- **Unlock with Windows Hello or Touch ID** instead of typing the password (fingerprint, face or the PIN of your computer).
+- **Settings sync** between computers through your browser account. API keys are synced **only when protected by a password**.
+- **Chat history sync** through a folder you choose (e.g. OneDrive or Dropbox).
+
+## Privacy and security
+
+- Margo is open source and does not spy on anyone. Your questions go only to the AI provider you choose.
+- If privacy matters to you, take a look at [routstr-confidential](https://github.com/jooray/routstr-confidential/). [Routstr](https://routstr.com/) is one of the providers in the settings: you pay per request in bitcoin, with no account.
+- API keys are encrypted with AES-GCM. With a password, the key is derived from it (PBKDF2, 600,000 iterations) and kept only in the browser's session memory once unlocked.
+- Windows Hello / Touch ID unlock uses a passkey with the WebAuthn PRF extension: the operating system releases a secret only after you confirm, and that secret encrypts a copy of the key. The copy stays on that computer and is never synced; the password keeps working.
+- Each key is sent only to its own provider. Settings exports never contain keys or chat history.
+- Page content, subtitles and files are passed to the model as marked, untrusted data, so that instructions hidden in a page are less likely to steer the answer. Margo also warns you when content looks like such an attempt. No filter catches everything, so check important answers.
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="760" alt="Settings">
+</p>
+
+## Installation
+
+Margo is not in the extension stores yet. Load it from the source:
+
+1. Download this repository (green **Code** button → *Download ZIP*) and unpack it, or clone it with git.
+2. Open `edge://extensions` (in Chrome `chrome://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and select the folder that contains `manifest.json`.
+4. Pin the Margo icon to the toolbar and click it, or press `Alt+S`.
+5. In the settings: set a password, add an API key (OpenRouter is the easiest start) and tick the models you want to use.
+
+Tip: an extension loaded from a folder gets an ID derived from the folder path. If you use settings sync, load Margo from the same path on every computer.
+
+### Ollama
+
+Ollama runs locally and needs no key. To accept requests from the extension, set the environment variable `OLLAMA_ORIGINS=chrome-extension://*` and restart Ollama.
+
+## Development
+
+Plain JavaScript (ES modules), no build step and no dependencies. After changing the code, click **Reload** at Margo in `edge://extensions`.
+
+```
+manifest.json
+src/background.js          service worker (opens the panel, settings sync)
+src/sidepanel/             side panel: chat, model menu, history
+src/options/               settings page
+src/lib/providers.js       AI providers, model lists, streaming
+src/lib/speech.js          dictation and reading aloud through AI providers
+src/lib/vault.js           encryption of API keys
+src/lib/guard.js           protection against prompt injection
+src/lib/page-context.js    reading the page and YouTube subtitles
+src/lib/markdown.js        safe rendering of answers
+src/lib/storage.js         settings, sync and history
+src/lib/i18n.js            English and Slovak texts
+```
+
+## License
+
+[BSD 3-Clause](LICENSE)
+
+---
+
+Made by [lucky-pirates.com](https://lucky-pirates.com)

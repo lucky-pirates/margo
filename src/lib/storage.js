@@ -1,0 +1,274 @@
+// Settings and conversation history, kept in chrome.storage.local.
+import { writeToFolder, markDeletedInFolder, syncWithFolder } from './history-folder.js';
+// Settings can also be mirrored to chrome.storage.sync so they follow the browser account.
+
+const BUTTONS = {
+  en: [
+    {
+      id: 'btn-short',
+      name: 'Short summary',
+      prompt: 'Write a short summary of the page content in 3 to 5 sentences.',
+      useContext: true,
+    },
+    {
+      id: 'btn-long',
+      name: 'Detailed summary',
+      prompt:
+        'Write a detailed summary of the page content. Split it into sections with headings and include all important facts, numbers and conclusions.',
+      useContext: true,
+    },
+    {
+      id: 'btn-points',
+      name: 'Key points',
+      prompt: 'List the most important points of the page content as a short list.',
+      useContext: true,
+    },
+  ],
+  sk: [
+    {
+      id: 'btn-short',
+      name: 'Krátke zhrnutie',
+      prompt: 'Urob krátke zhrnutie obsahu stránky v 3 až 5 vetách.',
+      useContext: true,
+    },
+    {
+      id: 'btn-long',
+      name: 'Podrobné zhrnutie',
+      prompt:
+        'Urob podrobné zhrnutie obsahu stránky. Rozdeľ ho do sekcií s nadpismi a uveď všetky dôležité fakty, čísla a závery.',
+      useContext: true,
+    },
+    {
+      id: 'btn-points',
+      name: 'Kľúčové body',
+      prompt: 'Vypíš najdôležitejšie body obsahu stránky ako stručný zoznam.',
+      useContext: true,
+    },
+  ],
+};
+
+const YOUTUBE_PROMPT = {
+  en: 'Summarize this YouTube video from its subtitles: what it is about, the main points and conclusions. If subtitles are not available, say so and summarize at least the video description.',
+  sk: 'Zhrň obsah tohto YouTube videa podľa jeho titulkov: o čom je, hlavné body a závery. Ak titulky nie sú k dispozícii, povedz to a zhrň aspoň popis videa.',
+};
+
+const uiKey = (lang) => (lang === 'sk' ? 'sk' : 'en');
+
+export function defaultButtons(lang) {
+  return structuredClone(BUTTONS[uiKey(lang)]);
+}
+
+export function defaultYoutubePrompt(lang) {
+  return YOUTUBE_PROMPT[uiKey(lang)];
+}
+
+export const DEFAULT_SETTINGS = {
+  uiLanguage: 'en',
+  language: 'auto',
+  systemPrompt: '',
+  selectedModels: [{ provider: 'openrouter', model: 'openrouter/auto' }],
+  favoriteModels: [{ provider: 'openrouter', model: 'openrouter/auto' }],
+  pageContext: true,
+  reasoning: false,
+  autoSpeak: false, // read each new answer aloud when it is done
+  dictationAutoSend: false, // send the dictated text as soon as dictation stops
+  dictationSilence: 8, // stop dictation after this many seconds of silence (0 = never)
+  webSearch: true,
+  ttsVoice: '',
+  ttsRate: 1,
+  sttEngine: 'browser', // browser | openai | custom
+  sttModel: '',
+  ttsEngine: 'browser', // browser | azure | openai | custom
+  ttsAiVoice: 'alloy',
+  ttsModel: '',
+  azureRegion: '',
+  azureVoice: 'sk-SK-ViktoriaNeural',
+  fontSize: 14,
+  youtubeButton: true,
+  youtubePrompt: null, // null = default for the interface language
+  maxContextChars: 100000,
+  syncSettings: true,
+  providers: {
+    ollama: { baseUrl: 'http://localhost:11434' },
+  },
+  buttons: null, // null = defaults for the interface language
+};
+
+export async function getSettings() {
+  const { settings } = await chrome.storage.local.get('settings');
+  const merged = { ...structuredClone(DEFAULT_SETTINGS), ...(settings || {}) };
+  merged.providers = { ...DEFAULT_SETTINGS.providers, ...(settings?.providers || {}) };
+  if (!Array.isArray(merged.selectedModels) || merged.selectedModels.length === 0) {
+    merged.selectedModels = structuredClone(DEFAULT_SETTINGS.selectedModels);
+  }
+  if (!Array.isArray(merged.favoriteModels) || merged.favoriteModels.length === 0) {
+    merged.favoriteModels = structuredClone(merged.selectedModels);
+  }
+  if (!Array.isArray(merged.buttons)) merged.buttons = defaultButtons(merged.uiLanguage);
+  if (!merged.youtubePrompt) merged.youtubePrompt = defaultYoutubePrompt(merged.uiLanguage);
+  return localizeBuiltins(merged);
+}
+
+export async function saveSettings(patch) {
+  const current = await getSettings();
+  const next = { ...current, ...patch, updatedAt: Date.now() };
+  await chrome.storage.local.set({ settings: next });
+  if (next.syncSettings !== false) pushSync(next).catch((err) => console.warn('Margo: sync failed', err));
+  return next;
+}
+
+/**
+ * When the interface language changes, built-in buttons and the video prompt that the
+ * user has not edited are swapped for the new language's version.
+ */
+/**
+ * Built-in buttons and the video prompt that the user has not edited follow the interface language
+ * (they may have been saved in another language). Edited texts stay as they are.
+ */
+function localizeBuiltins(settings) {
+  const lang = uiKey(settings.uiLanguage);
+  settings.buttons = settings.buttons.map((b) => {
+    const untouched = Object.values(BUTTONS).some((list) =>
+      list.some((d) => d.id === b.id && d.name === b.name && d.prompt === b.prompt),
+    );
+    const target = BUTTONS[lang].find((d) => d.id === b.id);
+    return untouched && target ? { ...b, name: target.name, prompt: target.prompt } : b;
+  });
+  if (Object.values(YOUTUBE_PROMPT).includes(settings.youtubePrompt)) settings.youtubePrompt = YOUTUBE_PROMPT[lang];
+  return settings;
+}
+
+// ---------- Export / import ----------
+
+/** Settings that stay on one device: voices and local server addresses differ between computers. */
+const DEVICE_ONLY = ['ttsVoice', 'providers', 'updatedAt'];
+
+export function portableSettings(settings) {
+  const out = { ...settings };
+  for (const k of DEVICE_ONLY) delete out[k];
+  return out;
+}
+
+export async function importSettings(data) {
+  if (!data || data.app !== 'margo' || typeof data.settings !== 'object') return false;
+  const allowed = Object.keys(DEFAULT_SETTINGS).filter((k) => !DEVICE_ONLY.includes(k));
+  const patch = {};
+  const ENGINES = { sttEngine: ['browser', 'openai', 'custom'], ttsEngine: ['browser', 'azure', 'openai', 'custom'] };
+  for (const k of allowed) {
+    if (!(k in data.settings)) continue;
+    const v = data.settings[k];
+    const def = DEFAULT_SETTINGS[k];
+    // Only values of the expected type; engines from a fixed list (an engine decides which API key is used).
+    if (def !== null && v !== null && typeof v !== typeof def) continue;
+    if (ENGINES[k] && !ENGINES[k].includes(v)) continue;
+    patch[k] = v;
+  }
+  await saveSettings(patch);
+  return true;
+}
+
+// ---------- Sync between computers (chrome.storage.sync, via the browser account) ----------
+// storage.sync allows about 8 KB per item, so the JSON is split into chunks.
+
+const CHUNK = 6000;
+
+async function pushSync(settings) {
+  const json = JSON.stringify(portableSettings(settings));
+  const parts = {};
+  let n = 0;
+  for (let i = 0; i < json.length; i += CHUNK) parts[`settings_${n++}`] = json.slice(i, i + CHUNK);
+  const old = (await chrome.storage.sync.get('settings_meta')).settings_meta;
+  await chrome.storage.sync.set({ ...parts, settings_meta: { n, updatedAt: settings.updatedAt } });
+  if (old && old.n > n) {
+    await chrome.storage.sync.remove(Array.from({ length: old.n - n }, (_, i) => `settings_${n + i}`));
+  }
+}
+
+/** Takes settings from sync when they are newer than the local ones. Returns true if anything changed. */
+export async function pullSync() {
+  const { settings } = await chrome.storage.local.get('settings');
+  if (settings && settings.syncSettings === false) return false;
+  const { settings_meta: meta } = await chrome.storage.sync.get('settings_meta');
+  if (!meta || !meta.n) return false;
+  if (settings?.updatedAt && settings.updatedAt >= meta.updatedAt) return false;
+  const keys = Array.from({ length: meta.n }, (_, i) => `settings_${i}`);
+  const parts = await chrome.storage.sync.get(keys);
+  let remote;
+  try {
+    remote = JSON.parse(keys.map((k) => parts[k] || '').join(''));
+  } catch {
+    return false;
+  }
+  const local = settings || {};
+  const next = { ...local, ...remote };
+  for (const k of DEVICE_ONLY) if (k in local) next[k] = local[k];
+  next.updatedAt = meta.updatedAt;
+  await chrome.storage.local.set({ settings: next });
+  return true;
+}
+
+export function onSettingsChanged(callback) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.settings) callback(changes.settings.newValue);
+  });
+}
+
+/** Pull newer settings from sync, or push local ones when sync has nothing newer. */
+export async function syncNow() {
+  if (await pullSync()) return;
+  const settings = await getSettings();
+  if (settings.syncSettings === false) return;
+  const { settings_meta: meta } = await chrome.storage.sync.get('settings_meta');
+  if (!settings.updatedAt) settings.updatedAt = Date.now();
+  if (!meta || settings.updatedAt > meta.updatedAt) await pushSync(settings);
+}
+
+// ---------- Conversations ----------
+
+export function newId(prefix = 'id') {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export async function listConversations() {
+  const { conversations } = await chrome.storage.local.get('conversations');
+  return (conversations || []).sort((a, b) => b.updated - a.updated);
+}
+
+export async function getConversation(id) {
+  const list = await listConversations();
+  return list.find((c) => c.id === id) || null;
+}
+
+export async function saveConversation(conv) {
+  const { conversations } = await chrome.storage.local.get('conversations');
+  const list = conversations || [];
+  conv.updated = Date.now();
+  const idx = list.findIndex((c) => c.id === conv.id);
+  if (idx >= 0) list[idx] = conv;
+  else list.push(conv);
+  await chrome.storage.local.set({ conversations: list });
+  writeToFolder(conv).catch(() => {});
+}
+
+export async function deleteConversation(id) {
+  const { conversations } = await chrome.storage.local.get('conversations');
+  await chrome.storage.local.set({
+    conversations: (conversations || []).filter((c) => c.id !== id),
+  });
+  await markDeletedInFolder([id]).catch(() => {});
+}
+
+export async function deleteAllConversations() {
+  const { conversations } = await chrome.storage.local.get('conversations');
+  await chrome.storage.local.set({ conversations: [] });
+  await markDeletedInFolder((conversations || []).map((c) => c.id)).catch(() => {});
+}
+
+/** Merges the history with the history folder, if one is set and allowed. Returns true when it ran. */
+export async function syncHistory() {
+  const { conversations } = await chrome.storage.local.get('conversations');
+  const merged = await syncWithFolder(conversations || []);
+  if (!merged) return false;
+  await chrome.storage.local.set({ conversations: merged });
+  return true;
+}

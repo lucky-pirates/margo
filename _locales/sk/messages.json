@@ -1,0 +1,11 @@
+{
+  "appName": {
+    "message": "Margo"
+  },
+  "appDesc": {
+    "message": "AI chat v bočnom paneli s kontextom otvorenej stránky, zhrnutiami a titulkami z YouTube."
+  },
+  "openApp": {
+    "message": "Otvoriť Margo"
+  }
+}

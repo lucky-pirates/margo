@@ -1,0 +1,1461 @@
+import {
+  getSettings,
+  saveSettings,
+  onSettingsChanged,
+  newId,
+  listConversations,
+  getConversation,
+  saveConversation,
+  deleteConversation,
+  syncHistory,
+} from '../lib/storage.js';
+import { getFolder, folderAccess } from '../lib/history-folder.js';
+import { getKeys, unlock, unlockWithPasskey, vaultStatus } from '../lib/vault.js';
+import {
+  PROVIDERS,
+  PDF_PROVIDERS,
+  REASONING_PROVIDERS,
+  listModels,
+  formatPrice,
+  costOf,
+  streamChat,
+  configureProviders,
+  modelKey,
+  loadModelInfo as readModelInfo,
+  modelName as nameOf,
+  modelLabel as labelOf,
+} from '../lib/providers.js';
+import { renderMarkdown } from '../lib/markdown.js';
+import { languageName } from '../lib/languages.js';
+import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-context.js';
+import { readFiles } from '../lib/attachments.js';
+import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
+import { transcribe, playSpeech } from '../lib/speech.js';
+import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
+import { $, today, downloadText } from '../ui/dom.js';
+
+
+const PROVIDER_COLORS = {
+  openrouter: '#34465f',
+  openai: '#3f7f6c',
+  anthropic: '#b9775a',
+  ollama: '#5f6470',
+  venice: '#a85550',
+  routstr: '#7a5a2e',
+  custom: '#6b7280',
+};
+
+const state = {
+  settings: null,
+  conv: null,
+  modelInfo: {}, // "provider|id" -> model info from cache
+  running: new Map(), // response id -> AbortController
+  attachments: [], // pending attachments for the next message
+  picker: { mode: 'select', msg: null, anchor: null },
+  recognition: null, // browser dictation in progress
+  transcribing: false, // AI dictation waiting for the text
+  speaking: null, // id of the text being read aloud
+  aiSpeechStop: null, // stops AI read-aloud playback
+  followQuestion: null, // id of the question the panel scrolls towards while its answer is written
+};
+
+// ---------------------------------------------------------------- helpers
+
+const modelName = (provider, id) => nameOf(state.modelInfo, provider, id);
+const modelLabel = (provider, id) => labelOf(state.modelInfo, provider, id);
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+function toast(text, ms = 3500) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.remove('hidden');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+function newConversation() {
+  return { id: newId('c'), title: t('New chat'), created: Date.now(), updated: Date.now(), messages: [] };
+}
+
+async function loadModelInfo() {
+  state.modelInfo = await readModelInfo();
+}
+
+function formatCost(usd) {
+  if (usd == null) return '';
+  if (usd === 0) return t('free');
+  if (usd < 0.0001) return '<$0.0001';
+  if (usd < 0.01) return `$${usd.toPrecision(2)}`;
+  return `$${usd.toFixed(3)}`;
+}
+
+// ---------------------------------------------------------------- model pill + picker
+
+function applyFontSize() {
+  document.documentElement.style.setProperty('--chat-font', `${state.settings.fontSize || 14}px`);
+}
+
+function renderModelPill() {
+  const m = state.settings.selectedModels[0];
+  const avatar = $('model-avatar');
+  avatar.textContent = (PROVIDERS[m.provider]?.name || '?')[0];
+  avatar.style.background = PROVIDER_COLORS[m.provider] || 'var(--accent)';
+  $('model-name').textContent = modelName(m.provider, m.model);
+  $('btn-model').title = `${modelLabel(m.provider, m.model)}\n${formatPrice(state.modelInfo[modelKey(m.provider, m.model)])}`;
+  renderToggles();
+}
+
+/** mode 'select' changes the chat model; mode 'compare' answers message `msg` again with another model. */
+function openPicker(mode = 'select', msg = null, anchor = $('btn-model')) {
+  state.picker.mode = mode;
+  state.picker.msg = msg;
+  state.picker.anchor = anchor;
+  $('picker-title').textContent = mode === 'compare' ? t('Compare with:') : '';
+  $('picker').classList.remove('hidden');
+  renderPickerList();
+  placePicker();
+}
+
+/** Shows the picker as a small light menu next to the button that opened it. */
+function placePicker() {
+  const box = document.querySelector('#picker .picker-box');
+  const a = (state.picker.anchor?.isConnected ? state.picker.anchor : $('btn-model')).getBoundingClientRect();
+  const left = Math.max(8, Math.min(a.left, window.innerWidth - box.offsetWidth - 8));
+  box.style.left = `${left}px`;
+  const below = window.innerHeight - a.bottom;
+  if (below >= box.offsetHeight + 12 || below > a.top) {
+    box.style.top = `${a.bottom + 4}px`;
+    box.style.bottom = '';
+  } else {
+    box.style.bottom = `${window.innerHeight - a.top + 4}px`;
+    box.style.top = '';
+  }
+}
+
+function closePicker() {
+  $('picker').classList.add('hidden');
+}
+
+function renderPickerList() {
+  const list = $('picker-list');
+  list.textContent = '';
+  const compare = state.picker.mode === 'compare';
+  const used = compare
+    ? (state.picker.msg?.responses || []).map((r) => modelKey(r.provider, r.model))
+    : [modelKey(state.settings.selectedModels[0].provider, state.settings.selectedModels[0].model)];
+  const favs = state.settings.favoriteModels.filter((f) => !compare || !used.includes(modelKey(f.provider, f.model)));
+  if (!favs.length) {
+    list.append(
+      el('li', { class: 'empty' }, compare ? t('All your models have already answered. Add more in the settings.') : t('No models.')),
+    );
+    return;
+  }
+  for (const f of favs) {
+    const info = state.modelInfo[modelKey(f.provider, f.model)];
+    const sel = !compare && used.includes(modelKey(f.provider, f.model));
+    list.append(
+      el(
+        'li',
+        { class: sel ? 'selected' : '', onclick: () => pickModel(f) },
+        el(
+          'span',
+          { class: 'dot', title: PROVIDERS[f.provider].name, style: `background:${PROVIDER_COLORS[f.provider]}` },
+        ),
+        el(
+          'div',
+          { class: 'm-text' },
+          el('div', { class: 'm-name' }, modelLabel(f.provider, f.model)),
+          el('div', { class: 'm-meta' }, formatPrice(info)),
+        ),
+        sel ? el('span', { class: 'check' }, '✓') : null,
+      ),
+    );
+  }
+}
+
+async function pickModel(f) {
+  const entry = { provider: f.provider, model: f.model };
+  closePicker();
+  if (state.picker.mode === 'compare' && state.picker.msg) {
+    await compareWith(state.picker.msg, entry);
+    return;
+  }
+  state.settings = await saveSettings({ selectedModels: [entry] });
+  renderModelPill();
+  await refreshLockState();
+}
+
+// ---------------------------------------------------------------- pills, context, reasoning
+
+async function renderQuickButtons() {
+  const box = $('quick-buttons');
+  let tab = null;
+  if (state.settings.youtubeButton !== false) {
+    try {
+      tab = await getActiveTab();
+    } catch {
+      tab = null;
+    }
+  }
+  box.textContent = '';
+  if (tab && isYouTubeVideo(tab.url)) {
+    const yt = el(
+      'button',
+      {
+        class: 'yt',
+        title: t('Reads the video subtitles (turns them on for a moment and off again) and summarizes the content'),
+        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true }),
+      },
+      t('Summarize video'),
+    );
+    // Small video badge: rounded screen with a play triangle and a subtitle line.
+    yt.insertAdjacentHTML(
+      'afterbegin',
+      '<svg class="yt-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4" /><path class="fill" d="M10 9.2v5.6l4.6-2.8z" /></svg>',
+    );
+    box.append(yt);
+  }
+  for (const b of state.settings.buttons) {
+    if (b.visible === false) continue;
+    box.append(
+      el(
+        'button',
+        {
+          title: b.prompt,
+          onclick: () => send(b.prompt, { label: b.name, forceContext: b.useContext !== false }),
+        },
+        b.name,
+      ),
+    );
+  }
+}
+
+async function renderContextToggle() {
+  const on = state.settings.pageContext;
+  const btn = $('btn-context');
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-checked', String(on));
+  let page = '';
+  let video = false;
+  try {
+    const tab = await getActiveTab();
+    video = isYouTubeVideo(tab?.url || '');
+    if (tab?.title) page = `${video ? '▶ ' : ''}${tab.title}`;
+  } catch {
+    /* ignore */
+  }
+  $('ctx-label').textContent = video ? t('This video') : t('This page');
+  btn.title = on
+    ? t('Page context: ON\nThe answer will use the content of the active tab:\n{page}', { page })
+    : t('Page context: OFF\nClick so the answer uses the content of the open page.');
+}
+
+function renderToggles() {
+  const provider = state.settings.selectedModels[0].provider;
+  const reason = $('btn-reason');
+  const on = !!state.settings.reasoning;
+  reason.classList.toggle('on', on);
+  reason.title =
+    (on ? t('Think: ON') : t('Think: off')) +
+    (REASONING_PROVIDERS.has(provider) ? '' : `\n${t('(with {name} the model decides itself)', { name: PROVIDERS[provider].name })}`);
+  const speakOn = !!state.settings.autoSpeak;
+  $('btn-autospeak').classList.toggle('on', speakOn);
+  $('btn-autospeak').title = speakOn
+    ? t('Read answers aloud: ON\nEach new answer is read aloud when it is written.')
+    : t('Read answers aloud: off');
+  renderContextToggle();
+}
+
+// ---------------------------------------------------------------- lock state
+
+function providersInUse() {
+  return [...new Set(state.settings.selectedModels.map((m) => m.provider))];
+}
+
+async function refreshLockState() {
+  const status = await vaultStatus();
+  const needsKey = providersInUse().some((p) => PROVIDERS[p]?.needsKey);
+  const locked = status.exists && status.mode === 'password' && !status.unlocked && needsKey;
+  $('unlock-bar').classList.toggle('hidden', !locked);
+  $('unlock-passkey-btn').classList.toggle('hidden', !status.passkey);
+  return !locked;
+}
+
+async function doPasskeyUnlock() {
+  try {
+    if (!(await unlockWithPasskey())) {
+      toast(t('Unlocking failed. Use the password.'));
+      return;
+    }
+  } catch (err) {
+    if (err.name !== 'NotAllowedError') toast(err.message);
+    return;
+  }
+  await refreshLockState();
+  $('input').focus();
+}
+
+async function doUnlock() {
+  const ok = await unlock($('unlock-password').value);
+  if (!ok) {
+    $('unlock-password').value = '';
+    $('unlock-password').placeholder = t('Wrong password');
+    return;
+  }
+  $('unlock-password').value = '';
+  await refreshLockState();
+  $('input').focus();
+}
+
+// ---------------------------------------------------------------- attachments
+
+async function addFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length) return;
+  const { attachments, errors } = await readFiles(files);
+  state.attachments.push(...attachments);
+  renderAttachments();
+  updateSendButton();
+  if (errors.length) toast(errors.join('\n'), 5000);
+  $('input').focus();
+}
+
+function renderAttachments() {
+  const box = $('attachments');
+  box.textContent = '';
+  state.attachments.forEach((a, i) => {
+    const remove = el(
+      'button',
+      {
+        class: 'att-x',
+        title: t('Remove'),
+        onclick: () => {
+          state.attachments.splice(i, 1);
+          renderAttachments();
+          updateSendButton();
+        },
+      },
+      '✕',
+    );
+    if (a.kind === 'image') {
+      box.append(el('span', { class: 'att image', title: a.name }, el('img', { src: a.data, alt: a.name }), remove));
+    } else {
+      box.append(
+        el(
+          'span',
+          { class: 'att', title: a.name },
+          a.kind === 'pdf' ? '📕' : '📄',
+          el('span', { class: 'att-name' }, a.name),
+          remove,
+        ),
+      );
+    }
+  });
+}
+
+// ---------------------------------------------------------------- voice input
+
+/** Calls onSilence after the set time without sound on the microphone. Returns a function that stops watching. */
+function watchSilence(stream, onSilence) {
+  const limit = silenceLimit();
+  if (!limit) return () => {};
+  const audio = new AudioContext();
+  const analyser = audio.createAnalyser();
+  analyser.fftSize = 1024;
+  audio.createMediaStreamSource(stream).connect(analyser);
+  const data = new Uint8Array(analyser.fftSize);
+  let lastSound = Date.now();
+  const timer = setInterval(() => {
+    analyser.getByteTimeDomainData(data);
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
+    if (peak > 8) lastSound = Date.now(); // ~6 % of full scale: speech, not background hiss
+    else if (Date.now() - lastSound > limit) onSilence();
+  }, 200);
+  return () => {
+    clearInterval(timer);
+    audio.close().catch(() => {});
+  };
+}
+
+/** Dictation through an AI provider: record with the microphone, then send the audio for transcription. */
+async function toggleAiDictation(engine) {
+  if (state.recognition) {
+    state.recognition.stop();
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+      askMicPermission();
+    } else {
+      toast(t('Dictation failed: {error}', { error: err.message }));
+    }
+    return;
+  }
+  const chunks = [];
+  const rec = new MediaRecorder(stream);
+  const stopSilenceWatch = watchSilence(stream, () => state.recognition === rec && endDictation());
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    stopSilenceWatch();
+    stream.getTracks().forEach((tr) => tr.stop());
+    state.recognition = null;
+    state.transcribing = true;
+    updateSendButton();
+    try {
+      const keys = (await getKeys()) || {};
+      const text = await transcribe(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), {
+        engine,
+        apiKey: keys[engine],
+        settings: state.settings,
+        language: state.settings.language,
+      });
+      if (text) {
+        const input = $('input');
+        input.value = (input.value ? input.value.replace(/\s*$/, ' ') : '') + text;
+        autoGrow();
+        input.focus();
+        if (state.settings.dictationAutoSend) setTimeout(sendIfText, 0);
+      }
+    } catch (err) {
+      toast(err.message, 6000);
+    } finally {
+      state.transcribing = false;
+      updateSendButton();
+    }
+  };
+  rec.start();
+  state.recognition = rec;
+  updateSendButton();
+}
+
+// Speech recognition needs a full locale ("sk-SK"), not just a language ("sk").
+const SPEECH_REGION = { en: 'US', cs: 'CZ', da: 'DK', el: 'GR', ja: 'JP', ko: 'KR', sv: 'SE', uk: 'UA', zh: 'CN', he: 'IL', hi: 'IN', vi: 'VN', et: 'EE', sl: 'SI', nb: 'NO', ar: 'SA', fa: 'IR', ca: 'ES', sr: 'RS', ga: 'IE', ms: 'MY', sq: 'AL', ur: 'PK', bn: 'IN', ta: 'IN', te: 'IN', ka: 'GE', hy: 'AM', kk: 'KZ', af: 'ZA', sw: 'KE', fil: 'PH', eu: 'ES', gl: 'ES' };
+
+function speechLocale(language) {
+  if (!language || language === 'auto') return navigator.language;
+  if (language.includes('-')) return language;
+  const fromBrowser = navigator.languages.find((l) => l.toLowerCase().startsWith(`${language}-`));
+  return fromBrowser || `${language}-${SPEECH_REGION[language] || language.toUpperCase()}`;
+}
+
+async function toggleDictation() {
+  const engine = state.settings.sttEngine || 'browser';
+  if (engine !== 'browser') {
+    toggleAiDictation(engine);
+    return;
+  }
+  if (state.recognition) {
+    state.recognition.stop();
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    toast(t('This browser does not support dictation.'));
+    return;
+  }
+  // Speech recognition can wait silently forever when the panel has no microphone access: check it first.
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((tr) => tr.stop());
+  } catch (err) {
+    if (err.name === 'NotFoundError') toast(t('Dictation failed: no microphone was found.'), 6000);
+    else askMicPermission();
+    return;
+  }
+  // Edge returns text reliably only per utterance, so each sentence is one short recognition
+  // and a new one starts right after it, until the user stops dictation.
+  const input = $('input');
+  const before = input.value ? input.value.replace(/\s*$/, ' ') : '';
+  let finalText = '';
+  let rec = null;
+  let stopped = false;
+  let gotText = false;
+  let quickEnds = 0;
+  let startedAt = 0;
+  let noTextTimer = 0;
+  let silenceTimer = 0;
+  // Restarted by every piece of recognised speech; when it runs out, dictation ends.
+  const heardSomething = () => {
+    clearTimeout(silenceTimer);
+    if (silenceLimit()) silenceTimer = setTimeout(() => state.recognition === session && endDictation(), silenceLimit());
+  };
+  const finish = () => {
+    clearTimeout(noTextTimer);
+    clearTimeout(silenceTimer);
+    if (state.recognition === session) state.recognition = null;
+    updateSendButton();
+  };
+  const session = {
+    stop() {
+      stopped = true;
+      rec?.stop();
+      finish(); // don't wait for the service to confirm: it may never answer
+    },
+  };
+  const startOne = () => {
+    rec = new SR();
+    rec.lang = speechLocale(state.settings.language);
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onresult = (e) => {
+      gotText = true;
+      clearTimeout(noTextTimer);
+      heardSomething();
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i][0].transcript.trim();
+        if (e.results[i].isFinal) finalText = `${finalText} ${text}`.trim();
+        else interim = `${interim} ${text}`.trim();
+      }
+      input.value = before + [finalText, interim].filter(Boolean).join(' ');
+      autoGrow();
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return;
+      stopped = true;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        askMicPermission();
+      } else if (e.error === 'network') {
+        toast(t('Dictation failed: the browser’s speech service is not reachable right now. You can switch dictation to OpenAI in Settings → Voice.'), 8000);
+      } else if (e.error === 'language-not-supported') {
+        toast(t('Dictation failed: the browser cannot recognise speech in {lang}.', { lang: rec.lang }), 8000);
+      } else if (e.error === 'audio-capture') {
+        toast(t('Dictation failed: no microphone was found.'), 6000);
+      } else {
+        toast(t('Dictation failed: {error}', { error: e.error }));
+      }
+    };
+    rec.onend = () => {
+      // A recognition that ends at once again and again means it cannot run: stop instead of looping.
+      quickEnds = Date.now() - startedAt < 700 ? quickEnds + 1 : 0;
+      if (stopped || quickEnds >= 3) return finish();
+      try {
+        startOne();
+      } catch {
+        finish();
+      }
+    };
+    startedAt = Date.now();
+    rec.start();
+  };
+  try {
+    startOne();
+    state.recognition = session;
+    updateSendButton();
+    heardSomething(); // silence is counted from the start, too
+    // If no text arrives at all, the speech service is not working: stop instead of listening forever.
+    noTextTimer = setTimeout(() => {
+      if (gotText || stopped) return;
+      toast(t('The browser returned no text. Its speech service may be down; you can switch dictation to OpenAI in Settings → Voice.'), 9000);
+      session.stop();
+    }, 12000);
+  } catch (err) {
+    toast(t('Dictation failed: {error}', { error: err.message }));
+  }
+}
+
+function askMicPermission() {
+  toast(t('The microphone needs to be allowed. Opening the permission page…'), 5000);
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/permission/permission.html') });
+}
+
+// ---------------------------------------------------------------- rendering messages
+
+function renderConversation(scroll = true) {
+  const box = $('messages');
+  const keepTop = box.scrollTop;
+  box.textContent = '';
+  if (!state.conv.messages.length) {
+    box.append(
+      el(
+        'div',
+        { class: 'empty' },
+        el('h2', { class: 'hello' }, t('Hi'), el('img', { src: '../../icons/icon128.png', alt: '', class: 'hello-logo' })),
+        el(
+          'p',
+          {},
+          t('Ask anything, add an image or a file, or use the buttons below to work with the open page.'),
+        ),
+      ),
+    );
+    return;
+  }
+  for (const msg of state.conv.messages) box.append(renderMessage(msg));
+  if (scroll) $('messages').scrollTop = $('messages').scrollHeight;
+  else box.scrollTop = keepTop;
+}
+
+function renderMessage(msg) {
+  if (msg.role === 'user') {
+    const ctx = msg.context
+      ? el(
+          'span',
+          { class: 'ctx-chip', title: msg.context.url },
+          `${msg.context.kind === 'youtube' ? '▶' : '📄'} ${msg.context.title}`,
+        )
+      : null;
+    const atts = msg.attachments?.length
+      ? el(
+          'div',
+          { class: 'msg-atts' },
+          msg.attachments.map((a) =>
+            a.kind === 'image'
+              ? el('img', { src: a.data, alt: a.name, title: a.name })
+              : el('span', { class: 'file' }, `${a.kind === 'pdf' ? '📕' : '📄'} ${a.name}`),
+          ),
+        )
+      : null;
+    const text = msg.label ? `⚡ ${msg.label}` : msg.content;
+    return el(
+      'div',
+      { class: 'msg user-wrap', id: `m-${msg.id}` },
+      el('div', { class: 'msg user' }, ctx, atts, text),
+      el('div', { class: 'actions' }, copyButton(() => msg.content), speakButton(`u-${msg.id}`, () => msg.content)),
+    );
+  }
+  const node = el('div', { class: 'msg assistant', id: `m-${msg.id}` });
+  fillAssistant(node, msg);
+  return node;
+}
+
+const ICONS = {
+  copy: '<svg class="ico sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  check: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+  speak: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+  stop: '<svg class="ico sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  retry: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  download: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>',
+  compare: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>',
+};
+
+function iconButton(icon, title, onclick, label = null) {
+  const b = el('button', { class: 'act', title, onclick });
+  b.innerHTML = ICONS[icon];
+  if (label) b.append(label);
+  return b;
+}
+
+function copyButton(getText) {
+  const b = iconButton('copy', t('Copy'), () => {
+    navigator.clipboard.writeText(getText());
+    b.innerHTML = ICONS.check;
+    setTimeout(() => (b.innerHTML = ICONS.copy), 1200);
+  });
+  return b;
+}
+
+function speakButton(id, getText) {
+  const b = iconButton('speak', t('Read aloud'), () => speak(id, getText()));
+  b.dataset.speak = id;
+  if (state.speaking === id) setSpeakState(b, true);
+  return b;
+}
+
+function setSpeakState(b, on) {
+  b.innerHTML = ICONS[on ? 'stop' : 'speak'];
+  b.title = on ? t('Stop reading') : t('Read aloud');
+  b.classList.toggle('on', on);
+  b.closest('.resp-foot')?.classList.toggle('keep', on);
+}
+
+function plainText(md) {
+  return md
+    .replace(/```[\s\S]*?```/g, ` (${t('code sample')}) `)
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_#>|~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function speak(id, text) {
+  const synth = window.speechSynthesis;
+  const wasThis = state.speaking === id;
+  synth.cancel();
+  state.aiSpeechStop?.();
+  state.aiSpeechStop = null;
+  state.speaking = null;
+  const engine = state.settings.ttsEngine || 'browser';
+  if (!wasThis && text && engine !== 'browser') {
+    state.speaking = id;
+    getKeys().then((keys) => {
+      if (state.speaking !== id) return;
+      const apiKey = (keys || {})[engine];
+      state.aiSpeechStop = playSpeech(
+        plainText(text),
+        { engine, apiKey, settings: state.settings },
+        () => {
+          if (state.speaking === id) {
+            state.speaking = null;
+            state.aiSpeechStop = null;
+            refreshSpeakButtons();
+          }
+        },
+        (err) => toast(err.message, 6000),
+      );
+    });
+    refreshSpeakButtons();
+    return;
+  }
+  if (!wasThis && text) {
+    const u = new SpeechSynthesisUtterance(plainText(text));
+    const lang = state.settings.language !== 'auto' ? state.settings.language : navigator.language;
+    u.lang = lang;
+    const chosen = state.settings.ttsVoice && synth.getVoices().find((v) => v.name === state.settings.ttsVoice);
+    if (chosen) {
+      u.voice = chosen;
+      u.lang = chosen.lang;
+    } else {
+      const all = synth.getVoices();
+      const voices = all.filter((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+      if (!all.length) {
+        toast(t('No voice for reading aloud is available. Add a voice in the system settings (Windows: Settings → Time & language → Speech).'), 6000);
+        refreshSpeakButtons();
+        return;
+      }
+      if (!voices.length) {
+        toast(t('There is no voice for {lang}. Choose another voice in settings or add one in the system settings.', { lang: languageName(lang.slice(0, 2), locale()) || lang }), 6000);
+      }
+      // Prefer natural/online voices when available.
+      u.voice = voices.find((v) => /natural|online/i.test(v.name)) || voices[0] || null;
+    }
+    u.rate = state.settings.ttsRate || 1;
+    u.onend = u.onerror = () => {
+      if (state.speaking === id) {
+        state.speaking = null;
+        refreshSpeakButtons();
+      }
+    };
+    state.speaking = id;
+    synth.speak(u);
+  }
+  refreshSpeakButtons();
+}
+
+/** Updates the read-aloud buttons in place (no re-render). */
+function refreshSpeakButtons() {
+  for (const b of document.querySelectorAll('[data-speak]')) setSpeakState(b, b.dataset.speak === state.speaking);
+}
+
+function fillAssistant(node, msg) {
+  node.textContent = '';
+  if (msg.responses.length > 1) {
+    const tabs = el('div', { class: 'resp-tabs' });
+    msg.responses.forEach((r, i) => {
+      tabs.append(
+        el(
+          'button',
+          {
+            class: `resp-tab${i === msg.active ? ' active' : ''}`,
+            onclick: () => {
+              msg.active = i;
+              fillAssistant(node, msg);
+              saveConversation(state.conv);
+            },
+          },
+          modelLabel(r.provider, r.model),
+          r.status === 'streaming' ? el('span', { class: 'spinner' }) : null,
+        ),
+      );
+    });
+    node.append(tabs);
+  }
+  const r = msg.responses[msg.active] || msg.responses[0];
+  const body = el('div', { class: 'resp-body', id: `r-${r.id}` });
+  fillResponseBody(body, msg, r);
+  node.append(body);
+  node.append(renderResponseFoot(msg, r));
+}
+
+function fillResponseBody(body, msg, r) {
+  body.textContent = '';
+  if (msg.note) body.append(el('div', { class: 'resp-note' }, msg.note));
+  const thinkingNow = r.status === 'streaming' && !r.content;
+  if (r.reasoning) {
+    const details = el(
+      'details',
+      { class: 'thinking' },
+      el('summary', {}, thinkingNow ? t('Thinking…') : t('Reasoning')),
+    );
+    details.append(r.reasoning);
+    if (thinkingNow) details.open = true;
+    body.append(details);
+  }
+  const content = el('div');
+  content.innerHTML = renderMarkdown(r.content);
+  body.append(...content.childNodes);
+  if (r.sources?.length) {
+    body.append(
+      el(
+        'div',
+        { class: 'sources' },
+        el('span', {}, t('Sources:')),
+        r.sources.map((src, i) =>
+          el('a', { href: src.url, target: '_blank', rel: 'noopener', title: src.url }, `${i + 1}. ${src.title || src.url}`),
+        ),
+      ),
+    );
+  }
+  if (r.error) body.append(el('div', { class: 'resp-error' }, `⚠ ${r.error}`));
+  if (thinkingNow && !r.reasoning) body.append(el('span', { class: 'spinner' }));
+  body.querySelectorAll('.code-block').forEach((block, i) => {
+    const code = block.querySelector('code');
+    const copy = copyButton(() => code.textContent);
+    copy.title = t('Copy code');
+    block
+      .querySelector('.code-head')
+      .append(copy, iconButton('download', t('Download as a file'), () => downloadCode(code.textContent, code.dataset.lang, i)));
+  });
+}
+
+const CODE_EXT = {
+  js: 'js', javascript: 'js', ts: 'ts', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', py: 'py', python: 'py',
+  sh: 'sh', bash: 'sh', shell: 'sh', zsh: 'sh', ps1: 'ps1', powershell: 'ps1', pwsh: 'ps1', bat: 'bat', cmd: 'cmd',
+  html: 'html', css: 'css', scss: 'scss', json: 'json', yaml: 'yml', yml: 'yml', toml: 'toml', xml: 'xml',
+  sql: 'sql', java: 'java', kotlin: 'kt', c: 'c', cpp: 'cpp', 'c++': 'cpp', cs: 'cs', csharp: 'cs', go: 'go',
+  rust: 'rs', rs: 'rs', php: 'php', ruby: 'rb', rb: 'rb', swift: 'swift', md: 'md', markdown: 'md', csv: 'csv',
+  ini: 'ini', dockerfile: 'Dockerfile', vba: 'bas', vb: 'vb', lua: 'lua', r: 'r', txt: 'txt', text: 'txt',
+};
+
+function downloadCode(text, lang, index) {
+  const l = (lang || '').toLowerCase();
+  const ext = CODE_EXT[l] || (l && /^[a-z0-9]{1,6}$/.test(l) ? l : 'txt');
+  downloadText(text, ext === 'Dockerfile' ? 'Dockerfile' : `margo-${today()}-${index + 1}.${ext}`);
+}
+
+function renderResponseFoot(msg, r) {
+  const info = state.modelInfo[modelKey(r.provider, r.model)];
+  const full = [modelLabel(r.provider, r.model)];
+  const short = [modelName(r.provider, r.model)];
+  if (r.usage && (r.usage.input || r.usage.output)) {
+    full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
+    const c = costOf(info, r.usage);
+    if (c != null) {
+      full.push(formatCost(c));
+      short.push(formatCost(c));
+    }
+  }
+  const busy = r.status === 'streaming';
+  const actions = el(
+    'div',
+    { class: `resp-foot actions${state.speaking === r.id ? ' keep' : ''}` },
+    busy
+      ? el('button', { class: 'act', onclick: () => state.running.get(r.id)?.abort() }, t('■ Stop'))
+      : [
+          copyButton(() => r.content),
+          speakButton(r.id, () => r.content),
+          iconButton('retry', t('Regenerate'), () => regenerate(msg, r)),
+          iconButton('compare', t('Compare with another model'), (e) => openPicker('compare', msg, e.currentTarget), t('Compare')),
+        ],
+    el('span', { class: 'meta', title: full.join('\n') }, short.join(' · ')),
+  );
+  return actions;
+}
+
+const pendingRender = new Set();
+function scheduleRender(msg) {
+  if (pendingRender.has(msg.id)) return;
+  pendingRender.add(msg.id);
+  requestAnimationFrame(() => {
+    pendingRender.delete(msg.id);
+    const node = document.getElementById(`m-${msg.id}`);
+    if (!node) return;
+    const box = $('messages');
+    const top = box.scrollTop;
+    const openThinking = node.querySelector('details.thinking')?.open;
+    fillAssistant(node, msg);
+    if (openThinking) node.querySelector('details.thinking')?.setAttribute('open', '');
+    box.scrollTop = top;
+    followAnswer();
+  });
+}
+
+// ---------------------------------------------------------------- building prompts
+
+function systemPrompt(nonce) {
+  const s = state.settings;
+  const lines = [
+    "You are Margo, a helpful AI assistant running in the side panel of the user's web browser.",
+    'The user may share the web page or video they have open, text they selected, or attached files. Use them to answer.',
+    ...guardRules(nonce),
+    'Format answers with Markdown when it helps readability.',
+  ];
+  const lang = languageName(s.language, 'en');
+  if (lang) lines.push(`Always answer in ${lang}, unless the user explicitly asks for another language.`);
+  else lines.push('Answer in the language the user writes in.');
+  if (s.systemPrompt?.trim()) lines.push('', 'Additional instructions from the user:', s.systemPrompt.trim());
+  return lines.join('\n');
+}
+
+function userText(msg, includeContext, nonce) {
+  const parts = [];
+  const ctx = msg.context;
+  for (const f of (msg.attachments || []).filter((a) => a.kind === 'text')) {
+    parts.push(wrapUntrusted(nonce, 'file', f.data, { name: f.name }));
+  }
+  if (ctx) {
+    if (includeContext) {
+      parts.push(wrapUntrusted(nonce, ctx.kind === 'youtube' ? 'video' : 'page', ctx.text, { title: ctx.title, url: ctx.url }));
+    } else {
+      parts.push(`(The page "${ctx.title}", ${ctx.url}, was shared earlier in this conversation.)`);
+    }
+    if (ctx.selection) parts.push(wrapUntrusted(nonce, 'selected-text', ctx.selection));
+  }
+  parts.push(msg.content);
+  return parts.join('\n\n');
+}
+
+/** Builds neutral API messages for the conversation before message index `upto`, for one model. */
+function apiMessages(upto, provider, model, nonce) {
+  const msgs = state.conv.messages.slice(0, upto);
+  // Send each page's full text only once (at its latest occurrence).
+  const seen = new Set();
+  const fullCtx = new Set();
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const c = msgs[i].context;
+    if (msgs[i].role === 'user' && c && !seen.has(c.url)) {
+      seen.add(c.url);
+      fullCtx.add(i);
+    }
+  }
+  return msgs.map((m, i) => {
+    if (m.role === 'user') {
+      // Text files go inside the untrusted wrapper (userText); only images and PDFs stay attachments.
+      const media = (m.attachments || []).filter((a) => a.kind !== 'text');
+      return { role: 'user', text: userText(m, fullCtx.has(i), nonce), attachments: media };
+    }
+    const own = m.responses.find((r) => r.provider === provider && r.model === model && r.content);
+    const r = own || m.responses[m.active] || m.responses.find((x) => x.content);
+    return { role: 'assistant', text: r?.content || '(no answer)' };
+  });
+}
+
+// ---------------------------------------------------------------- sending
+
+async function runResponse(msg, r, index) {
+  const ctrl = new AbortController();
+  state.running.set(r.id, ctrl);
+  r.status = 'streaming';
+  r.content = '';
+  r.reasoning = '';
+  r.sources = [];
+  r.error = null;
+  r.usage = null;
+  updateSendButton();
+  scheduleRender(msg);
+  try {
+    const keys = (await getKeys()) || {};
+    const nonce = newNonce(); // new for every request, so page text cannot guess the closing tag
+    const { usage } = await streamChat({
+      provider: r.provider,
+      model: r.model,
+      system: systemPrompt(nonce),
+      messages: apiMessages(index, r.provider, r.model, nonce),
+      apiKey: keys[r.provider],
+      settings: state.settings,
+      signal: ctrl.signal,
+      reasoning: !!msg.reasoning,
+      webSearch: !!msg.webSearch,
+      onSource: (src) => {
+        if (!r.sources.some((x) => x.url === src.url)) {
+          r.sources.push(src);
+          scheduleRender(msg);
+        }
+      },
+      onDelta: (t) => {
+        r.content += t;
+        scheduleRender(msg);
+      },
+      onReasoning: (t) => {
+        r.reasoning += t;
+        scheduleRender(msg);
+      },
+    });
+    r.usage = usage;
+    r.status = 'done';
+    if (state.settings.autoSpeak && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
+  } catch (err) {
+    r.status = 'error';
+    r.error = err.name === 'AbortError' ? t('Stopped.') : err.message;
+  } finally {
+    state.running.delete(r.id);
+    scheduleRender(msg);
+    updateSendButton();
+    await saveConversation(state.conv);
+  }
+}
+
+async function send(text, { label = null, forceContext = false } = {}) {
+  text = text.trim();
+  const attachments = state.attachments;
+  if ((!text && !attachments.length) || state.running.size) return;
+  if (!text) text = t('Look at the attached files.');
+  if (state.recognition) state.recognition.stop();
+  if (!(await refreshLockState())) {
+    $('unlock-password').focus();
+    return;
+  }
+
+  let context = null;
+  const notes = [];
+  if (state.settings.pageContext || forceContext) {
+    try {
+      const ctx = await getPageContext({
+        maxChars: state.settings.maxContextChars,
+        language: state.settings.language === 'auto' ? 'en' : state.settings.language,
+      });
+      context = { kind: ctx.kind, title: ctx.title, url: ctx.url, text: ctx.text, selection: ctx.selection };
+      if (ctx.note) notes.push(ctx.note);
+    } catch (err) {
+      notes.push(t('Could not read the page content: {error}', { error: err.message }));
+    }
+  }
+  const untrusted = [context?.text, context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
+  if (untrusted.some(looksLikeInjection)) {
+    notes.push(t('⚠ The page or file contains text that tries to give instructions to AI. Margo passes it to the model as data only, but check the answer carefully.'));
+  }
+    if (attachments.some((a) => a.kind === 'pdf')) {
+    const noPdf = providersInUse().filter((p) => !PDF_PROVIDERS.has(p));
+    if (noPdf.length) {
+      notes.push(t('PDF files cannot be sent to {names}; they are skipped there.', { names: noPdf.map((p) => PROVIDERS[p].name).join(', ') }));
+    }
+  }
+
+  const userMsg = { id: newId('m'), role: 'user', content: text, label, context, attachments };
+  const asstMsg = {
+    id: newId('m'),
+    role: 'assistant',
+    note: notes.join(' ') || null,
+    reasoning: !!state.settings.reasoning,
+    webSearch: state.settings.webSearch !== false,
+    active: 0,
+    responses: state.settings.selectedModels.slice(0, 1).map((m) => ({
+      id: newId('r'),
+      provider: m.provider,
+      model: m.model,
+      content: '',
+      status: 'streaming',
+    })),
+  };
+
+  if (!state.conv.messages.length) {
+    const base = label ? `${label}${context ? `: ${context.title}` : ''}` : text;
+    state.conv.title = base.replace(/\s+/g, ' ').slice(0, 80);
+  }
+  state.conv.messages.push(userMsg, asstMsg);
+  state.attachments = [];
+  renderAttachments();
+  appendMessages(userMsg, asstMsg);
+  startFollowing(userMsg);
+  if (!label) $('input').value = '';
+  autoGrow();
+  await saveConversation(state.conv);
+
+  const index = state.conv.messages.length - 1;
+  await Promise.all(asstMsg.responses.map((r) => runResponse(asstMsg, r, index)));
+}
+
+/** Adds new messages without re-rendering the whole conversation. */
+function appendMessages(...msgs) {
+  const box = $('messages');
+  box.querySelector('.empty')?.remove();
+  box.append(...msgs.map(renderMessage));
+}
+
+/**
+ * While a new answer is written, the panel follows the text until the question reaches the top;
+ * from then on it stays put and the reader scrolls at their own pace.
+ */
+function startFollowing(userMsg) {
+  state.followQuestion = userMsg.id;
+  followAnswer();
+}
+
+function followAnswer() {
+  if (!state.followQuestion) return;
+  const box = $('messages');
+  const q = document.getElementById(`m-${state.followQuestion}`);
+  if (!q) {
+    state.followQuestion = null;
+    return;
+  }
+  const questionAtTop = q.offsetTop - box.offsetTop - 8;
+  const bottom = box.scrollHeight - box.clientHeight;
+  box.scrollTop = Math.min(bottom, questionAtTop);
+  if (bottom >= questionAtTop) state.followQuestion = null;
+}
+
+async function compareWith(msg, entry) {
+  if (state.running.size) return;
+  const index = state.conv.messages.indexOf(msg);
+  if (index < 0) return;
+  let r = msg.responses.find((x) => x.provider === entry.provider && x.model === entry.model);
+  if (!r) {
+    r = { id: newId('r'), provider: entry.provider, model: entry.model, content: '', status: 'streaming' };
+    msg.responses.push(r);
+  }
+  msg.active = msg.responses.indexOf(r);
+  scheduleRender(msg);
+  await runResponse(msg, r, index);
+}
+
+async function regenerate(msg, r) {
+  if (state.running.size) return;
+  const index = state.conv.messages.indexOf(msg);
+  if (index < 0) return;
+  await runResponse(msg, r, index);
+}
+
+function updateSendButton() {
+  const btn = $('btn-send');
+  const busy = state.running.size > 0;
+  const hasInput = $('input').value.trim().length > 0 || state.attachments.length > 0;
+  // "Keep the text" mode: the microphone stays a microphone and a separate send button slides in.
+  const separate = !state.settings?.dictationAutoSend;
+  const mode = busy
+    ? 'stop'
+    : state.transcribing
+      ? 'transcribing'
+      : state.recognition
+        ? 'listening'
+        : hasInput && !separate
+          ? 'send'
+          : 'mic';
+  const extra = $('btn-send-text');
+  const showExtra = separate && hasInput && !busy && !state.transcribing;
+  extra.classList.toggle('show', showExtra);
+  extra.tabIndex = showExtra ? 0 : -1;
+  btn.className = `send-btn ${mode}`;
+  $('ico-mic').classList.toggle('hidden', mode !== 'mic' && mode !== 'listening' && mode !== 'transcribing');
+  $('ico-send').classList.toggle('hidden', mode !== 'send');
+  $('ico-stop').classList.toggle('hidden', mode !== 'stop');
+  btn.title = {
+    stop: t('Stop'),
+    send: t('Send (Enter)'),
+    listening: t('Stop dictation'),
+    mic: t('Dictate by voice'),
+    transcribing: t('Transcribing…'),
+  }[mode];
+}
+
+function onSendClick() {
+  if (state.transcribing) return;
+  if (state.running.size) {
+    for (const c of state.running.values()) c.abort();
+  } else if (state.recognition) {
+    endDictation();
+  } else if (!state.settings.dictationAutoSend || !($('input').value.trim() || state.attachments.length)) {
+    toggleDictation();
+  } else {
+    send($('input').value);
+  }
+}
+
+/** Stops dictation (button or silence) and, if set, sends the text. */
+function endDictation() {
+  if (!state.recognition) return;
+  toggleDictation(); // stops it
+  // Browser dictation: let the last words arrive. (AI dictation sends after its transcription.)
+  const browser = (state.settings.sttEngine || 'browser') === 'browser';
+  if (state.settings.dictationAutoSend && browser) setTimeout(sendIfText, 300);
+}
+
+/** Milliseconds of silence after which dictation stops by itself (0 = never). */
+const silenceLimit = () => Math.max(0, Number(state.settings.dictationSilence ?? 8)) * 1000;
+
+function sendIfText() {
+  if (!state.running.size && ($('input').value.trim() || state.attachments.length)) send($('input').value);
+}
+
+// ---------------------------------------------------------------- history
+
+async function openHistory() {
+  $('history').classList.remove('hidden');
+  $('history-search').value = '';
+  await renderHistory();
+  $('history-search').focus();
+  await syncHistoryFolder();
+}
+
+/** Brings in chats from the history folder. After a browser restart the folder needs one click to allow it again. */
+async function syncHistoryFolder() {
+  const folder = await getFolder();
+  const access = folder ? await folderAccess(folder) : 'denied';
+  $('history-folder-allow').classList.toggle('hidden', access !== 'prompt');
+  if (access === 'granted' && (await syncHistory().catch(() => false)) && !$('history').classList.contains('hidden')) {
+    await renderHistory();
+  }
+}
+
+async function renderHistory() {
+  const q = $('history-search').value.trim().toLowerCase();
+  const list = $('history-list');
+  list.textContent = '';
+  const convs = (await listConversations()).filter((c) => {
+    if (!q) return true;
+    if (c.title.toLowerCase().includes(q)) return true;
+    return c.messages.some((m) =>
+      m.role === 'user'
+        ? m.content.toLowerCase().includes(q)
+        : m.responses.some((r) => r.content.toLowerCase().includes(q)),
+    );
+  });
+  if (!convs.length) {
+    list.append(el('li', { class: 'h-empty' }, q ? t('Nothing found.') : t('History is empty.')));
+    return;
+  }
+  for (const c of convs) {
+    list.append(
+      el(
+        'li',
+        {
+          class: c.id === state.conv.id ? 'current' : '',
+          onclick: async () => {
+            const conv = await getConversation(c.id);
+            if (conv) {
+              state.conv = conv;
+              renderConversation();
+            }
+            $('history').classList.add('hidden');
+          },
+        },
+        el(
+          'div',
+          { class: 'h-text' },
+          el('div', { class: 'h-title' }, c.title),
+          el('div', { class: 'h-date' }, new Date(c.updated).toLocaleString(locale())),
+        ),
+        el(
+          'button',
+          {
+            class: 'icon',
+            title: t('Delete'),
+            onclick: async (e) => {
+              e.stopPropagation();
+              await deleteConversation(c.id);
+              if (c.id === state.conv.id) {
+                state.conv = newConversation();
+                renderConversation();
+              }
+              renderHistory();
+            },
+          },
+          '🗑',
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- input
+
+function autoGrow() {
+  const t = $('input');
+  t.style.height = 'auto';
+  t.style.height = `${Math.min(Math.max(t.scrollHeight, 66), 240)}px`;
+  updateSendButton();
+}
+
+function initDragAndDrop() {
+  let depth = 0;
+  const overlay = $('drop-overlay');
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    depth++;
+    overlay.classList.remove('hidden');
+  });
+  document.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) overlay.classList.add('hidden');
+  });
+  document.addEventListener('dragover', (e) => {
+    if (hasFiles(e)) e.preventDefault();
+  });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    overlay.classList.add('hidden');
+    addFiles(e.dataTransfer.files);
+  });
+}
+
+// ---------------------------------------------------------------- init
+
+async function init() {
+  state.settings = await getSettings();
+  setLang(state.settings.uiLanguage);
+  configureProviders(state.settings);
+  applyI18n();
+  if (state.settings.selectedModels.length > 1) {
+    state.settings = await saveSettings({ selectedModels: state.settings.selectedModels.slice(0, 1) });
+  }
+  await loadModelInfo();
+  applyFontSize();
+  state.conv = newConversation();
+
+  renderModelPill(); // also renders the reasoning and context toggles
+  renderQuickButtons();
+  renderConversation();
+  updateSendButton();
+
+  $('btn-new').addEventListener('click', () => {
+    if (state.running.size) return;
+    state.conv = newConversation();
+    renderConversation();
+    $('input').focus();
+  });
+  $('btn-settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
+  $('btn-history').addEventListener('click', openHistory);
+  $('history-close').addEventListener('click', () => $('history').classList.add('hidden'));
+  $('history-folder-allow').addEventListener('click', async () => {
+    await folderAccess(await getFolder(), true);
+    await syncHistoryFolder();
+  });
+  let searchTimer = 0;
+  $('history-search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderHistory, 150);
+  });
+  $('btn-model').addEventListener('click', () => openPicker('select'));
+
+  $('btn-context').addEventListener('click', async () => {
+    state.settings = await saveSettings({ pageContext: !state.settings.pageContext });
+    renderContextToggle();
+  });
+  $('btn-reason').addEventListener('click', async () => {
+    state.settings = await saveSettings({ reasoning: !state.settings.reasoning });
+    renderToggles();
+  });
+  $('btn-autospeak').addEventListener('click', async () => {
+    state.settings = await saveSettings({ autoSpeak: !state.settings.autoSpeak });
+    if (!state.settings.autoSpeak && state.speaking) speak(state.speaking, ''); // turning it off stops reading
+    renderToggles();
+  });
+
+  $('btn-attach').addEventListener('click', () => $('file-input').click());
+  $('file-input').addEventListener('change', (e) => {
+    addFiles(e.target.files);
+    e.target.value = '';
+  });
+  initDragAndDrop();
+
+  $('unlock-btn').addEventListener('click', doUnlock);
+  $('unlock-passkey-btn').addEventListener('click', doPasskeyUnlock);
+  $('unlock-password').addEventListener('keydown', (e) => e.key === 'Enter' && doUnlock());
+
+  window.addEventListener('resize', () => !$('picker').classList.contains('hidden') && placePicker());
+  $('picker').addEventListener('click', (e) => e.target === $('picker') && closePicker());
+  $('picker-manage').addEventListener('click', () => {
+    closePicker();
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#models') });
+  });
+
+  const input = $('input');
+  input.addEventListener('input', autoGrow);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send(input.value);
+    }
+  });
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+  $('inputbox').addEventListener('click', (e) => {
+    if (e.target === $('inputbox')) input.focus();
+  });
+  $('btn-send').addEventListener('click', onSendClick);
+  $('btn-send-text').addEventListener('click', sendIfText);
+  // Scrolling by hand stops following the answer.
+  for (const ev of ['wheel', 'touchstart']) {
+    $('messages').addEventListener(ev, () => (state.followQuestion = null), { passive: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closePicker();
+      $('history').classList.add('hidden');
+    }
+  });
+
+  // Tabs fire many title/url updates; re-render at most once per frame.
+  let tabFrame = 0;
+  const onTabChange = () => {
+    cancelAnimationFrame(tabFrame);
+    tabFrame = requestAnimationFrame(() => {
+      renderContextToggle();
+      renderQuickButtons();
+    });
+  };
+  chrome.tabs.onActivated.addListener(onTabChange);
+  chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+    if (tab.active && (info.title || info.url)) onTabChange();
+  });
+  chrome.windows?.onFocusChanged?.addListener(onTabChange);
+
+  onSettingsChanged(async () => {
+    state.settings = await getSettings();
+    configureProviders(state.settings);
+    if (state.settings.uiLanguage !== getLang()) {
+      setLang(state.settings.uiLanguage);
+      applyI18n();
+      renderConversation(false);
+      updateSendButton();
+    }
+    await loadModelInfo();
+    applyFontSize();
+    renderModelPill();
+    renderQuickButtons();
+    refreshLockState();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.vault) refreshLockState();
+    if (area === 'session' && changes.vaultKey) refreshLockState();
+  });
+
+  // Warm the model cache so the pill can show names and prices.
+  if (!state.modelInfo[modelKey('openrouter', 'openrouter/auto')]) {
+    listModels('openrouter', null, state.settings)
+      .then(loadModelInfo)
+      .then(renderModelPill)
+      .catch(() => {});
+  }
+
+  // Load Windows voices for read-aloud.
+  speechSynthesis.getVoices();
+  speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+
+  // Locked keys: start in the password field; after a successful unlock doUnlock() focuses the input.
+  // With Windows Hello / Touch ID turned on, ask for it right away.
+  if (await refreshLockState()) input.focus();
+  else {
+    $('unlock-password').focus();
+    if (!$('unlock-passkey-btn').classList.contains('hidden')) doPasskeyUnlock();
+  }
+}
+
+init();

@@ -10,7 +10,7 @@ import {
   syncHistory,
 } from '../lib/storage.js';
 import { getFolder, folderAccess } from '../lib/history-folder.js';
-import { getKeys, unlock, unlockWithPasskey, vaultStatus } from '../lib/vault.js';
+import { getKeys, lock, unlock, unlockWithPasskey, vaultStatus } from '../lib/vault.js';
 import {
   PROVIDERS,
   PDF_PROVIDERS,
@@ -288,8 +288,12 @@ function providersInUse() {
 async function refreshLockState() {
   const status = await vaultStatus();
   const needsKey = providersInUse().some((p) => PROVIDERS[p]?.needsKey);
-  const locked = status.exists && status.mode === 'password' && !status.unlocked && needsKey;
+  const passwordLocked = status.exists && status.mode === 'password' && !status.unlocked;
+  // After locking by hand the password prompt shows even when the current model needs no key.
+  if (!passwordLocked) state.lockedByHand = false;
+  const locked = passwordLocked && (needsKey || state.lockedByHand);
   $('unlock-bar').classList.toggle('hidden', !locked);
+  $('lock-btn').classList.toggle('hidden', !(status.mode === 'password' && status.unlocked));
   $('unlock-passkey-btn').classList.toggle('hidden', !status.passkey);
   return !locked;
 }
@@ -1361,6 +1365,12 @@ async function init() {
 
   $('unlock-btn').addEventListener('click', doUnlock);
   $('unlock-passkey-btn').addEventListener('click', doPasskeyUnlock);
+  $('lock-btn').addEventListener('click', async () => {
+    state.lockedByHand = true;
+    await lock();
+    await refreshLockState();
+    $('unlock-password').focus();
+  });
   $('unlock-password').addEventListener('keydown', (e) => e.key === 'Enter' && doUnlock());
 
   window.addEventListener('resize', () => !$('picker').classList.contains('hidden') && placePicker());

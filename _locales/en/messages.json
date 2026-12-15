@@ -3,7 +3,7 @@
     "message": "Margo"
   },
   "appDesc": {
-    "message": "AI chat in the side panel that knows the open page: summaries, questions, YouTube subtitles."
+    "message": "Customizable side panel AI: any model via OpenRouter & more, custom prompt buttons, web search, reasoning, voice input and output."
   },
   "openApp": {
     "message": "Open Margo"

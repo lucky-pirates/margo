@@ -1,15 +1,62 @@
 // Dictation and reading aloud through an AI provider instead of the browser.
-//   Dictation (speech to text): OpenAI or the custom OpenAI-compatible API (/audio/transcriptions).
-//   Reading aloud (text to speech): Azure Speech, OpenAI (/audio/speech) or the custom API.
+//   Dictation (speech to text): OpenRouter, OpenAI or the custom OpenAI-compatible API (/audio/transcriptions).
+//   Reading aloud (text to speech): Azure Speech, OpenRouter, OpenAI (/audio/speech) or the custom API.
 import { t } from './i18n.js';
 import { PROVIDERS, baseUrlFor, bearer } from './providers.js';
 
 export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
 
-/** Base URL and key check for the OpenAI-compatible engines ('openai' or 'custom'). */
+/** AI providers that offer speech through the OpenAI-compatible /audio endpoints. */
+export const SPEECH_PROVIDERS = ['openrouter', 'openai', 'custom'];
+
+/** Models used when the user has not picked one. */
+const DEFAULT_MODELS = {
+  stt: { openrouter: 'openai/whisper-1', openai: 'gpt-4o-mini-transcribe', custom: 'whisper-1' },
+  tts: { openrouter: 'openai/gpt-4o-mini-tts', openai: 'gpt-4o-mini-tts', custom: 'tts-1' },
+};
+
+export const defaultSpeechModel = (kind, engine) => DEFAULT_MODELS[kind][engine] || '';
+
+/** Base URL and key check for the OpenAI-compatible engines. */
 function openAiBase(engine, settings, apiKey) {
-  if (engine === 'openai' && !apiKey) throw new Error(t('Missing API key for {name}. Enter it in the settings.', { name: 'OpenAI' }));
-  return engine === 'openai' ? PROVIDERS.openai.baseUrl : baseUrlFor('custom', settings);
+  if (engine !== 'custom' && !apiKey) {
+    throw new Error(t('Missing API key for {name}. Enter it in the settings.', { name: PROVIDERS[engine]?.name || engine }));
+  }
+  return engine === 'custom' ? baseUrlFor('custom', settings) : PROVIDERS[engine].baseUrl;
+}
+
+/**
+ * Speech models of a provider: [{ id, name, voices }]. kind = 'stt' (dictation) or 'tts' (reading aloud).
+ * OpenRouter lists them in its own speech catalogs, other APIs only by model name.
+ */
+export async function listSpeechModels(kind, engine, apiKey, settings) {
+  const base = openAiBase(engine, settings, apiKey);
+  if (engine === 'openrouter') {
+    const res = await fetch(`${base}/audio/${kind === 'stt' ? 'transcriptions' : 'speech'}/models`, { headers: bearer(apiKey) });
+    if (!res.ok) throw await failure(res, 'OpenRouter');
+    const { data = [] } = await res.json();
+    return data
+      .filter((m) => m?.id)
+      .map((m) => {
+        const modalities = [m, ...(m.endpoints || [])].flatMap((x) => [...(x?.input_modalities || []), ...(x?.output_modalities || [])]);
+        return {
+          id: m.id,
+          name: m.name || m.id,
+          voices: (m.output_modalities || []).flatMap((o) => o?.supported_parameters?.voice?.values || []),
+          // BCP 47 tags the provider documents; empty when not described.
+          languages: [...new Set(modalities.flatMap((o) => (Array.isArray(o?.languages) ? o.languages : [])))],
+        };
+      });
+  }
+  const res = await fetch(`${base}/models`, { headers: bearer(apiKey) });
+  if (!res.ok) throw await failure(res, PROVIDERS[engine]?.name || engine);
+  const { data = [] } = await res.json();
+  const match = kind === 'stt' ? /transcri|whisper|stt/i : /tts|speech/i;
+  return data
+    .map((m) => m?.id)
+    .filter((id) => id && match.test(id) && !(kind === 'tts' && /transcri/i.test(id)))
+    .sort()
+    .map((id) => ({ id, name: id, voices: engine === 'openai' ? OPENAI_VOICES : [], multilingual: engine === 'openai' }));
 }
 
 async function failure(res, label) {
@@ -26,21 +73,11 @@ async function failure(res, label) {
 /** Speech to text. Returns the recognised text. */
 export async function transcribe(blob, { engine, apiKey, settings, language }) {
   const base = openAiBase(engine, settings, apiKey);
-  const models = engine === 'openai' ? ['gpt-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'] : [settings.sttModel || 'whisper-1'];
-  let res;
-  for (const model of models) {
-    const form = new FormData();
-    form.append('file', blob, `dictation.${blob.type.includes('ogg') ? 'ogg' : 'webm'}`);
-    form.append('model', model);
-    if (language && language !== 'auto') form.append('language', language.slice(0, 2));
-    res = await fetch(`${base}/audio/transcriptions`, {
-      method: 'POST',
-      headers: bearer(apiKey),
-      body: form,
-    });
-    if (res.ok) break;
-    if (res.status !== 400 && res.status !== 404) break; // only an unknown model is worth another try
-  }
+  const form = new FormData();
+  form.append('file', blob, `dictation.${blob.type.includes('ogg') ? 'ogg' : 'webm'}`);
+  form.append('model', settings.sttModel || defaultSpeechModel('stt', engine));
+  if (language && language !== 'auto') form.append('language', language.slice(0, 2));
+  const res = await fetch(`${base}/audio/transcriptions`, { method: 'POST', headers: bearer(apiKey), body: form });
   if (!res.ok) throw await failure(res, t('Dictation'));
   const j = await res.json();
   return (j.text || '').trim();
@@ -88,12 +125,12 @@ export async function synthesize(text, { engine, apiKey, settings, signal }) {
   }
   const base = openAiBase(engine, settings, apiKey);
   const body = {
-    model: engine === 'openai' ? 'gpt-4o-mini-tts' : settings.ttsModel || 'tts-1',
-    voice: settings.ttsAiVoice || 'alloy',
+    model: settings.ttsModel || defaultSpeechModel('tts', engine),
     input: text,
     response_format: 'mp3',
     speed: rate,
   };
+  if (settings.ttsAiVoice) body.voice = settings.ttsAiVoice;
   const res = await fetch(`${base}/audio/speech`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...bearer(apiKey) },
@@ -145,4 +182,18 @@ export function playSpeech(text, opts, onEnd, onError) {
     ctrl.abort();
     audio.pause();
   };
+}
+
+/**
+ * Short language note for a model list: "(SK, EN, DE +12)" with the wanted language first,
+ * "(many languages)" for OpenAI models, or nothing when the provider does not say.
+ */
+export function languageNote(model, wanted) {
+  if (model.multilingual) return t('many languages');
+  const codes = [...new Set((model.languages || []).map((l) => String(l).split('-')[0].toLowerCase()))];
+  if (!codes.length) return '';
+  const w = (wanted || '').slice(0, 2).toLowerCase();
+  codes.sort((a, b) => (b === w) - (a === w));
+  const shown = codes.slice(0, 4).map((c) => c.toUpperCase()).join(', ');
+  return codes.length > 4 ? `${shown} +${codes.length - 4}` : shown;
 }

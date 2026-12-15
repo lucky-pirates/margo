@@ -23,6 +23,40 @@ body {
   }
 }
 
+/* Small green lock in the top-left corner: shown while the keys are unlocked, click to lock them. */
+.lock-btn {
+  position: fixed;
+  top: 6px;
+  left: 6px;
+  z-index: 20;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg);
+  color: #2e9d57;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+}
+
+.lock-btn:hover {
+  opacity: 1;
+  background: var(--bg3);
+}
+
+.lock-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .unlock-bar input {
   flex: 1;
   min-width: 100px;
@@ -872,6 +906,17 @@ body {
 
 .bulb-btn.on .glass {
   fill: rgba(242, 157, 18, 0.35);
+}
+
+/* Lips icon for reading answers aloud: a little wider than the other icons, close to the bulb. */
+.speak-toggle {
+  margin-left: -5px;
+}
+
+.speak-toggle .ico {
+  width: 20px;
+  height: 15px;
+  stroke-width: 1.2;
 }
 
 .bulb-btn.on:hover {

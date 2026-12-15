@@ -102,10 +102,10 @@ export const DEFAULT_SETTINGS = {
   webSearch: true,
   ttsVoice: '',
   ttsRate: 1,
-  sttEngine: 'browser', // browser | openai | custom
+  sttEngine: 'browser', // browser | openrouter | openai | custom
   sttModel: '',
-  ttsEngine: 'browser', // browser | azure | openai | custom
-  ttsAiVoice: 'alloy',
+  ttsEngine: 'browser', // browser | azure | openrouter | openai | custom
+  ttsAiVoice: '',
   ttsModel: '',
   azureRegion: '',
   azureVoice: 'sk-SK-ViktoriaNeural',
@@ -180,7 +180,10 @@ export async function importSettings(data) {
   if (!data || data.app !== 'margo' || typeof data.settings !== 'object') return false;
   const allowed = Object.keys(DEFAULT_SETTINGS).filter((k) => !DEVICE_ONLY.includes(k));
   const patch = {};
-  const ENGINES = { sttEngine: ['browser', 'openai', 'custom'], ttsEngine: ['browser', 'azure', 'openai', 'custom'] };
+  const ENGINES = {
+    sttEngine: ['browser', 'openrouter', 'openai', 'custom'],
+    ttsEngine: ['browser', 'azure', 'openrouter', 'openai', 'custom'],
+  };
   for (const k of allowed) {
     if (!(k in data.settings)) continue;
     const v = data.settings[k];

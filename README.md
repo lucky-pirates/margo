@@ -22,8 +22,9 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - **Compare models:** click *Compare* under an answer to ask another model. The answers appear in tabs.
 - **Thinking** (reasoning) on demand, and **web search** that the AI uses when it needs to, with sources under the answer.
 - **Attachments:** images (also pasted with Ctrl+V), PDFs and text files.
-- **Voice:** dictation that stops by itself after a pause you set, reading aloud, and an option to read every new answer aloud automatically, using the browser's voices or an AI provider (OpenAI, Azure Speech, custom API).
+- **Voice:** dictation that stops by itself after a pause you set, reading aloud, and an option to read every new answer aloud automatically, using the browser's voices or an AI provider (OpenRouter, OpenAI, Azure Speech, custom API). Settings offer only providers you have a key for, list their speech models and voices, and show which languages each model supports. Speech follows the answer language.
 - **English and Slovak** interface, light and dark mode, adjustable font size.
+- **Lock button** in the top-left corner of the panel locks your API keys right away; the panel then asks for the password again.
 - **Unlock with Windows Hello or Touch ID** instead of typing the password (fingerprint, face or the PIN of your computer).
 - **Settings sync** between computers through your browser account. API keys are synced **only when protected by a password**.
 - **Chat history sync** through a folder you choose (e.g. OneDrive or Dropbox).

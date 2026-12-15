@@ -28,7 +28,7 @@ import {
 import { t, setLang, applyI18n } from '../lib/i18n.js';
 import { $, today, downloadText } from '../ui/dom.js';
 import { GITHUB_URL, ROUTSTR_CONFIDENTIAL_URL } from '../lib/about.js';
-import { playSpeech, OPENAI_VOICES } from '../lib/speech.js';
+import { playSpeech, OPENAI_VOICES, SPEECH_PROVIDERS, listSpeechModels, defaultSpeechModel, languageNote } from '../lib/speech.js';
 import {
   PROVIDERS,
   PROVIDER_ORDER,
@@ -239,18 +239,138 @@ function initLook() {
   });
 }
 
+// ---------------------------------------------------------------- speech engines and models
+
+/** Speech follows the answer language (not the interface language); "automatic" falls back to the browser's. */
+const answerLanguage = () =>
+  (settings.language && settings.language !== 'auto' ? settings.language : navigator.language).slice(0, 2).toLowerCase();
+
+/** Test sentence for "Try it", in the answer language. */
+const VOICE_SAMPLES = {
+  en: 'Hello, this is how my voice sounds when reading answers.',
+  sk: 'Ahoj, takto znie môj hlas, keď čítam odpovede.',
+  cs: 'Ahoj, takhle zní můj hlas, když čtu odpovědi.',
+  de: 'Hallo, so klingt meine Stimme, wenn ich Antworten vorlese.',
+  fr: 'Bonjour, voici ma voix quand je lis les réponses.',
+  es: 'Hola, así suena mi voz cuando leo las respuestas.',
+  it: 'Ciao, questa è la mia voce quando leggo le risposte.',
+  pl: 'Cześć, tak brzmi mój głos, gdy czytam odpowiedzi.',
+  hu: 'Szia, így szól a hangom, amikor felolvasom a válaszokat.',
+  uk: 'Привіт, так звучить мій голос, коли я читаю відповіді.',
+  ru: 'Привет, так звучит мой голос, когда я читаю ответы.',
+  pt: 'Olá, é assim que soa a minha voz ao ler as respostas.',
+  nl: 'Hallo, zo klinkt mijn stem als ik antwoorden voorlees.',
+};
+
+const ENGINE_LABELS = {
+  stt: {
+    browser: 'Browser (built-in speech recognition, free)',
+    openrouter: 'OpenRouter',
+    openai: 'OpenAI',
+    custom: 'Custom API',
+  },
+  tts: {
+    browser: 'Browser (voices of the system and browser, free)',
+    azure: 'Azure Speech (Microsoft neural voices, has a free tier)',
+    openrouter: 'OpenRouter',
+    openai: 'OpenAI (paid; OpenAI ends this service on 6 January 2027)',
+    custom: 'Custom API',
+  },
+};
+const speechModelCache = new Map();
+let speechKeys = {};
+
+/** Fills both engine lists: the browser (and Azure for reading) plus the AI providers that can be used. */
+async function renderSpeechEngines() {
+  speechKeys = (await getKeys().catch(() => null)) || {};
+  for (const kind of ['stt', 'tts']) {
+    const sel = $(`${kind}-engine`);
+    const current = settings[`${kind}Engine`] || 'browser';
+    const usable = Object.keys(ENGINE_LABELS[kind]).filter(
+      (e) =>
+        e === 'browser' ||
+        e === 'azure' ||
+        (e === 'custom' ? !!settings.providers?.custom?.baseUrl : !!speechKeys[e]),
+    );
+    sel.textContent = '';
+    for (const e of usable) sel.append(new Option(t(ENGINE_LABELS[kind][e]), e));
+    if (!usable.includes(current)) sel.append(new Option(`${t(ENGINE_LABELS[kind][current])} – ${t('no API key')}`, current));
+    sel.value = current;
+    renderSpeechModels(kind);
+  }
+}
+
+/** Shows the speech models of the chosen provider (and the voices for reading aloud). */
+async function renderSpeechModels(kind) {
+  const engine = settings[`${kind}Engine`] || 'browser';
+  if (kind === 'stt') {
+    $('stt-model-field').classList.toggle('hidden', !SPEECH_PROVIDERS.includes(engine));
+  } else {
+    $('tts-browser').classList.toggle('hidden', engine !== 'browser');
+    $('tts-azure').classList.toggle('hidden', engine !== 'azure');
+    $('tts-ai').classList.toggle('hidden', !SPEECH_PROVIDERS.includes(engine));
+  }
+  if (!SPEECH_PROVIDERS.includes(engine)) return;
+  const sel = $(`${kind}-model`);
+  const current = settings[`${kind}Model`] || '';
+  sel.textContent = '';
+  sel.append(new Option(t('Loading…'), current));
+  const key = `${kind}:${engine}`;
+  let models = speechModelCache.get(key);
+  let error = '';
+  if (!models) {
+    try {
+      models = await listSpeechModels(kind, engine, speechKeys[engine], settings);
+      speechModelCache.set(key, models);
+    } catch (err) {
+      models = [];
+      error = err.message;
+    }
+  }
+  if ((settings[`${kind}Engine`] || 'browser') !== engine) return; // changed meanwhile
+  sel.textContent = '';
+  sel.append(new Option(t('Default ({model})', { model: defaultSpeechModel(kind, engine) }), ''));
+  const wanted = answerLanguage();
+  for (const m of models) {
+    const langs = languageNote(m, wanted);
+    sel.append(new Option(`${m.name}${langs ? ` (${langs})` : ''}`, m.id));
+  }
+  if (current && !models.some((m) => m.id === current)) sel.append(new Option(current, current));
+  if (error) {
+    const o = new Option(`⚠ ${error}`, '');
+    o.disabled = true;
+    sel.append(o);
+  }
+  sel.value = current;
+  if (kind === 'tts') showVoices();
+}
+
+/** Offers the voices of the chosen reading-aloud model and picks one when the current voice does not fit. */
+function showVoices() {
+  const engine = settings.ttsEngine;
+  const models = speechModelCache.get(`tts:${engine}`) || [];
+  const id = settings.ttsModel || defaultSpeechModel('tts', engine);
+  const listed = models.find((m) => m.id === id)?.voices || [];
+  // Without a published list, the OpenAI voices are the usual ones for OpenAI-compatible APIs.
+  const voices = listed.length ? listed : OPENAI_VOICES;
+  const sel = $('tts-ai-voice');
+  sel.textContent = '';
+  for (const v of voices) sel.append(new Option(v, v));
+  if (!voices.includes(settings.ttsAiVoice)) {
+    saveSoon({ ttsAiVoice: voices[0] });
+  }
+  sel.value = settings.ttsAiVoice;
+}
+
 // ---------------------------------------------------------------- read aloud
 
 function initTts() {
-  // Dictation engine
-  const stt = $('stt-engine');
-  stt.value = settings.sttEngine || 'browser';
-  const showStt = () => $('stt-model-field').classList.toggle('hidden', stt.value !== 'custom');
-  showStt();
-  stt.addEventListener('change', () => {
-    showStt();
-    saveSoon({ sttEngine: stt.value });
+  // Dictation and reading-aloud engines: the browser plus the providers that have a key.
+  $('stt-engine').addEventListener('change', (e) => {
+    saveSoon({ sttEngine: e.target.value, sttModel: '' });
+    renderSpeechModels('stt');
   });
+  $('stt-model').addEventListener('change', (e) => saveSoon({ sttModel: e.target.value }));
   $('dictation-silence').value = settings.dictationSilence ?? 8;
   $('dictation-silence').addEventListener('change', (e) => {
     const v = Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0)));
@@ -259,22 +379,11 @@ function initTts() {
   });
   $('dictation-after').value = settings.dictationAutoSend ? 'send' : 'stay';
   $('dictation-after').addEventListener('change', (e) => saveSoon({ dictationAutoSend: e.target.value === 'send' }));
-  $('stt-model').value = settings.sttModel || '';
-  $('stt-model').addEventListener('change', (e) => saveSoon({ sttModel: e.target.value.trim() }));
 
-  // Reading-aloud engine
   const engine = $('tts-engine');
-  engine.value = settings.ttsEngine || 'browser';
-  const showEngine = () => {
-    $('tts-browser').classList.toggle('hidden', engine.value !== 'browser');
-    $('tts-azure').classList.toggle('hidden', engine.value !== 'azure');
-    $('tts-ai').classList.toggle('hidden', engine.value !== 'openai' && engine.value !== 'custom');
-    $('tts-model-field').classList.toggle('hidden', engine.value !== 'custom');
-  };
-  showEngine();
   engine.addEventListener('change', () => {
-    showEngine();
-    saveSoon({ ttsEngine: engine.value });
+    saveSoon({ ttsEngine: engine.value, ttsModel: '', ttsAiVoice: '' });
+    renderSpeechModels('tts');
   });
   $('azure-region').value = settings.azureRegion || '';
   $('azure-region').addEventListener('change', (e) => saveSoon({ azureRegion: e.target.value.trim() }));
@@ -294,12 +403,14 @@ function initTts() {
     }
     setTimeout(() => ($('azure-key-status').textContent = ''), 3000);
   });
-  const aiVoice = $('tts-ai-voice');
-  for (const v of OPENAI_VOICES) aiVoice.append(new Option(v, v));
-  aiVoice.value = settings.ttsAiVoice || 'alloy';
-  aiVoice.addEventListener('change', () => saveSoon({ ttsAiVoice: aiVoice.value }));
-  $('tts-model').value = settings.ttsModel || '';
-  $('tts-model').addEventListener('change', (e) => saveSoon({ ttsModel: e.target.value.trim() }));
+  $('tts-model').addEventListener('change', (e) => {
+    saveSoon({ ttsModel: e.target.value });
+    showVoices();
+  });
+  $('tts-ai-voice').addEventListener('change', (e) => {
+    saveSoon({ ttsAiVoice: e.target.value });
+  });
+  renderSpeechEngines();
 
   // Browser voices
   const sel = $('tts-voice');
@@ -337,7 +448,8 @@ function initTts() {
   $('tts-test').addEventListener('click', async () => {
     speechSynthesis.cancel();
     stopTest?.();
-    const sample = t('Hello, this is how my voice sounds when reading answers.');
+    const lang = answerLanguage();
+    const sample = VOICE_SAMPLES[lang] || VOICE_SAMPLES.en;
     if (engine.value !== 'browser') {
       const keys = (await getKeys()) || {};
       stopTest = playSpeech(
@@ -349,6 +461,7 @@ function initTts() {
       return;
     }
     const u = new SpeechSynthesisUtterance(sample);
+    u.lang = lang;
     const v = speechSynthesis.getVoices().find((x) => x.name === sel.value);
     if (v) {
       u.voice = v;
@@ -532,8 +645,13 @@ async function renderProviders(st) {
     n.append(...kids.filter(Boolean));
     return n;
   };
-  const saveProvider = (p, patch) =>
+  const saveProvider = (p, patch) => {
     saveSoon({ providers: { ...settings.providers, [p]: { ...(settings.providers?.[p] || {}), ...patch } } });
+    if ('baseUrl' in patch) {
+      speechModelCache.clear();
+      renderSpeechEngines(); // the custom API becomes a speech option once it has an address
+    }
+  };
 
   for (const p of PROVIDER_ORDER) {
     const info = PROVIDERS[p];
@@ -619,6 +737,8 @@ async function renderProviders(st) {
   }
   $('save-keys').disabled = !usable;
   renderNav();
+  speechModelCache.clear();
+  renderSpeechEngines();
 }
 
 function initVault() {

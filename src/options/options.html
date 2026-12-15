@@ -34,6 +34,10 @@
             <option value="sk">Slovenčina</option>
           </select>
         </label>
+        <label class="field narrow">
+          <span>Answer language</span>
+          <select id="language"></select>
+        </label>
         <label class="check-line">
           <input id="sync-settings" type="checkbox" />
           <span>Sync settings between computers through your browser account (needs extension sync turned on in the browser)</span>
@@ -118,10 +122,6 @@
       <section id="answers">
         <h2>Answers</h2>
         <label class="field">
-          <span>Answer language</span>
-          <select id="language"></select>
-        </label>
-        <label class="field">
           <span>Instruction for the model (system prompt)</span>
           <textarea id="system-prompt" rows="5" placeholder="E.g.: Answer briefly and to the point. I am a programmer, no need to explain technical terms."></textarea>
         </label>
@@ -162,18 +162,15 @@
 
       <section id="voice" class="compact">
         <h2>Voice: dictation and reading aloud</h2>
+        <p class="hint">Besides the browser, only AI providers that have an API key (or an address, for the custom API) are offered, with their speech models.</p>
         <h3>Dictation</h3>
         <label class="field">
           <span>Dictate through</span>
-          <select id="stt-engine">
-            <option value="browser">Browser (built-in speech recognition, free)</option>
-            <option value="openai">OpenAI (paid, uses the OpenAI key from AI providers)</option>
-            <option value="custom">Custom API (address and key from AI providers)</option>
-          </select>
+          <select id="stt-engine" data-no-i18n></select>
         </label>
-        <label id="stt-model-field" class="field narrow hidden">
+        <label id="stt-model-field" class="field hidden">
           <span>Transcription model</span>
-          <input id="stt-model" type="text" placeholder="whisper-1" />
+          <select id="stt-model" data-no-i18n></select>
         </label>
         <label class="field narrow">
           <span>Stop after silence, seconds (0 = never)</span>
@@ -190,12 +187,7 @@
         <h3>Reading aloud</h3>
         <label class="field">
           <span>Read through</span>
-          <select id="tts-engine">
-            <option value="browser">Browser (voices of the system and browser, free)</option>
-            <option value="azure">Azure Speech (Microsoft neural voices, has a free tier)</option>
-            <option value="openai">OpenAI (paid; OpenAI ends this service on 6 January 2027)</option>
-            <option value="custom">Custom API (address and key from AI providers)</option>
-          </select>
+          <select id="tts-engine" data-no-i18n></select>
         </label>
         <div id="tts-browser">
           <label class="field">
@@ -229,10 +221,14 @@
           </div>
         </div>
         <div id="tts-ai" class="hidden">
-          <div class="row">
-            <label class="field"><span>Voice</span><select id="tts-ai-voice" data-no-i18n></select></label>
-            <label id="tts-model-field" class="field hidden"><span>Model</span><input id="tts-model" type="text" placeholder="tts-1" /></label>
-          </div>
+          <label class="field">
+            <span>Model</span>
+            <select id="tts-model" data-no-i18n></select>
+          </label>
+          <label class="field">
+            <span>Voice</span>
+            <select id="tts-ai-voice" data-no-i18n></select>
+          </label>
         </div>
         <label class="field">
           <span>Reading speed: <b id="tts-rate-val"></b></span>

@@ -266,9 +266,17 @@ export function formatPrice(model) {
   return t('{input} / {output} per 1M', { input: f(model.input), output: f(model.output) });
 }
 
-export function costOf(model, usage) {
+/** Price of the tokens alone, from the catalog prices. */
+export function tokenCostOf(model, usage) {
   if (!model || !usage || model.input == null || model.output == null) return null;
   return ((usage.input || 0) * model.input + (usage.output || 0) * model.output) / 1e6;
+}
+
+/** Full price: what the provider billed (OpenRouter reports it, web search included), else the token price. */
+export function costOf(model, usage) {
+  const base = usage?.cost != null ? usage.cost : tokenCostOf(model, usage);
+  if (base == null) return null;
+  return base + (usage.extraCost || 0);
 }
 
 function anthropicHeaders(apiKey) {
@@ -400,10 +408,11 @@ export async function webDigest({ question, engine, model, apiKey, settings, sig
     signal,
   });
   await ensureOk(res, 'openrouter');
-  const msg = (await res.json()).choices?.[0]?.message || {};
+  const json = await res.json();
+  const msg = json.choices?.[0]?.message || {};
   const sources = [];
   emitAnnotations(msg.annotations, (src) => sources.push(src));
-  return { text: msg.content || '', sources };
+  return { text: msg.content || '', sources, cost: typeof json.usage?.cost === 'number' ? json.usage.cost : 0 };
 }
 
 /** True unless OpenRouter's catalog says the model cannot call tools. */
@@ -576,6 +585,7 @@ export async function streamChat({
     if (ev.usage) {
       usage.input = ev.usage.prompt_tokens || usage.input;
       usage.output = ev.usage.completion_tokens || usage.output;
+      if (typeof ev.usage.cost === 'number') usage.cost = ev.usage.cost;
     }
   }
   return { usage };

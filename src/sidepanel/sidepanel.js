@@ -18,6 +18,7 @@ import {
   listModels,
   formatPrice,
   costOf,
+  tokenCostOf,
   streamChat,
   asksForSearch,
   hasOwnSearch,
@@ -648,6 +649,8 @@ function renderMessage(msg) {
 }
 
 const ICONS = {
+  brain:
+    '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M12 5v13"/></svg>',
   copy: '<svg class="ico sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   check: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
   speak: '<svg class="ico sm" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
@@ -810,14 +813,31 @@ function fillResponseBody(body, msg, r) {
   body.textContent = '';
   if (msg.note) body.append(el('div', { class: 'resp-note' }, msg.note));
   const thinkingNow = r.status === 'streaming' && !r.content;
-  if (r.reasoning) {
-    const details = el(
-      'details',
-      { class: 'thinking' },
-      el('summary', {}, thinkingNow ? t('Thinking…') : t('Reasoning')),
-    );
-    details.append(r.reasoning);
-    if (thinkingNow) details.open = true;
+  const brainShown = r.reasoning || (thinkingNow && msg.reasoning);
+  if (brainShown) {
+    // Reasoning stays folded; while the model thinks, a turning brain shows it is working.
+    const secs = r.thinkMs ? Math.max(1, Math.round(r.thinkMs / 1000)) : 0;
+    const label = thinkingNow ? t('Thinking…') : secs ? t('Reasoning ({n} s)', { n: secs }) : t('Reasoning');
+    const brain = el('span', { class: `brain${thinkingNow ? ' spin' : ''}` });
+    brain.innerHTML = ICONS.brain;
+    // The body is redrawn on every chunk; a phase from the clock keeps the turn smooth.
+    if (thinkingNow) brain.style.animationDelay = `-${(Date.now() % 1600) / 1000}s`;
+    const summary = el('summary', {}, brain, el('span', {}, label), el('span', { class: 'chev' }));
+    const details = el('details', { class: 'thinking' }, summary);
+    details.append(el('div', { class: 'thinking-text' }, r.reasoning || t('The model has not sent any thinking text yet.')));
+    details.open = !!r.thinkOpen;
+    // The body is redrawn on every streamed chunk, so a normal click can land on a replaced
+    // element. Toggle on pointer down instead and remember the choice on the response.
+    const toggle = (e) => {
+      e.preventDefault();
+      r.thinkOpen = !r.thinkOpen;
+      details.open = r.thinkOpen;
+    };
+    summary.addEventListener('pointerdown', toggle);
+    summary.addEventListener('click', (e) => e.preventDefault());
+    summary.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') toggle(e);
+    });
     body.append(details);
   }
   const content = el('div');
@@ -850,7 +870,7 @@ function fillResponseBody(body, msg, r) {
   }
   if (r.searchNote) body.append(el('div', { class: 'resp-note' }, r.searchNote));
   if (r.error) body.append(el('div', { class: 'resp-error' }, `⚠ ${r.error}`));
-  if (thinkingNow && !r.reasoning) body.append(el('span', { class: 'spinner' }));
+  if (thinkingNow && !brainShown) body.append(el('span', { class: 'spinner' }));
   body.querySelectorAll('.code-block').forEach((block, i) => {
     const code = block.querySelector('code');
     const copy = copyButton(() => code.textContent);
@@ -884,7 +904,10 @@ function renderResponseFoot(msg, r) {
     full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
     const c = costOf(info, r.usage);
     if (c != null) {
-      full.push(formatCost(c));
+      // Anything above the token price is web search (or other fees the provider billed).
+      const tokens = tokenCostOf(info, r.usage);
+      const extra = tokens != null ? c - tokens : 0;
+      full.push(extra > 0.0001 ? t('{cost} (of which web search {search})', { cost: formatCost(c), search: formatCost(extra) }) : formatCost(c));
       short.push(formatCost(c));
     }
   }
@@ -999,7 +1022,7 @@ async function addWebDigest(messages, question, keys, nonce, r, msg, signal) {
   r.searchNote = t('Searching the web…');
   scheduleRender(msg);
   try {
-    const { text, sources } = await webDigest({
+    const { text, sources, cost } = await webDigest({
       question,
       engine: searchEngineOf(state.settings),
       model: digestModel(),
@@ -1008,6 +1031,7 @@ async function addWebDigest(messages, question, keys, nonce, r, msg, signal) {
       signal,
     });
     r.sources.push(...sources);
+    r.searchCost = cost;
     const last = messages[messages.length - 1];
     last.text += `\n\n${wrapUntrusted(nonce, 'web search results', text)}`;
     r.searchNote = null;
@@ -1028,6 +1052,9 @@ async function runResponse(msg, r, index) {
   r.reasoning = '';
   r.sources = [];
   r.searchNote = null;
+  r.searchCost = 0;
+  r.thinkMs = 0;
+  r.thinkOpen = false;
   r.error = null;
   r.usage = null;
   updateSendButton();
@@ -1046,6 +1073,7 @@ async function runResponse(msg, r, index) {
       webSearch = false;
       await addWebDigest(messages, question, keys, nonce, r, msg, ctrl.signal);
     }
+    const started = Date.now();
     const { usage } = await streamChat({
       provider: r.provider,
       model: r.model,
@@ -1064,6 +1092,7 @@ async function runResponse(msg, r, index) {
         }
       },
       onDelta: (t) => {
+        if (!r.content && msg.reasoning) r.thinkMs = Date.now() - started;
         r.content += t;
         scheduleRender(msg);
       },
@@ -1072,7 +1101,7 @@ async function runResponse(msg, r, index) {
         scheduleRender(msg);
       },
     });
-    r.usage = usage;
+    r.usage = r.searchCost ? { ...usage, extraCost: r.searchCost } : usage;
     r.status = 'done';
     if (state.settings.autoSpeak && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
   } catch (err) {

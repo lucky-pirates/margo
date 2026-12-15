@@ -854,15 +854,76 @@ body {
 .thinking {
   font-size: 12.5px;
   color: var(--fg2);
-  border-left: 2px solid var(--border);
-  padding-left: 8px;
   margin-bottom: 8px;
-  white-space: pre-wrap;
 }
 
 .thinking summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
-  font-style: italic;
+  list-style: none;
+  user-select: none;
+}
+
+.thinking summary::-webkit-details-marker {
+  display: none;
+}
+
+.thinking .chev {
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-right: 1.8px solid currentColor;
+  border-bottom: 1.8px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.thinking[open] .chev {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.thinking summary:hover {
+  color: var(--fg);
+}
+
+.thinking .brain {
+  display: inline-flex;
+  color: var(--fg2);
+}
+
+.thinking .brain .ico {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+}
+
+.thinking .brain.spin {
+  color: var(--fg);
+  animation: brain-turn 1.6s linear infinite;
+}
+
+@keyframes brain-turn {
+  from {
+    transform: perspective(60px) rotateY(0deg);
+  }
+  to {
+    transform: perspective(60px) rotateY(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking .brain.spin {
+    animation: none;
+  }
+}
+
+.thinking-text {
+  margin-top: 6px;
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+  white-space: pre-wrap;
 }
 
 .ctx-pill {

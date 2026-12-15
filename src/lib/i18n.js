@@ -232,7 +232,7 @@ const SK = {
   'Folder: {name}': 'Priečinok: {name}',
   'Folder: {name} (click “Sync now” to allow access again)': 'Priečinok: {name} (prístup znova povolíš tlačidlom „Synchronizovať teraz“)',
   'History synced with the folder.': 'História je zosynchronizovaná s priečinkom.',
-  'Allow access to the history folder': 'Povoliť prístup k priečinku s históriou',
+  '↻ Sync with the history folder': '↻ Synchronizovať s priečinkom histórie',
   '🔁 Key sync: OFF. Sync between computers is turned off in General.':
     '🔁 Synchronizácia kľúčov: VYPNUTÁ. Synchronizácia medzi počítačmi je vypnutá v časti Všeobecné.',
   '🔁 Key sync: ON. The keys are protected by a password, so their encrypted copy is synced to your other computers. Unlock them there with the same password.':

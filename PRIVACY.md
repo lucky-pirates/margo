@@ -1,0 +1,40 @@
+# Margo – Privacy policy
+
+Last updated: 15 December 2026
+
+Margo is an open-source browser extension made by [lucky-pirates](https://lucky-pirates.com). Its source code is public at https://github.com/lucky-pirates/margo.
+
+## Short version
+
+Margo has no servers of its own, no accounts and no analytics. The author receives no data from you. What you ask goes only to the AI provider that you choose and configure yourself.
+
+## What Margo handles and where it goes
+
+| Data | When | Where it goes |
+| --- | --- | --- |
+| Your questions, attached images, PDFs and text files | When you send a message | The AI provider you selected (e.g. OpenRouter, OpenAI, Anthropic, Venice.ai, Routstr, a local Ollama server or an API address you entered) |
+| Text of the open web page or YouTube subtitles | Only when the page context ("This page" / "This video") is on, or when you click a panel button that uses it | The same AI provider, together with your question |
+| Recorded voice | Only while you dictate and only if you chose an AI provider for dictation (by default the browser's own speech recognition is used) | That provider (OpenAI or the custom API you entered) |
+| Text to be read aloud | Only if you chose Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
+| API keys | When you save them | Stored encrypted in your browser. Each key is sent only to its own provider. |
+
+The AI providers process this data under their own privacy policies. Margo sends nothing to any other party.
+
+## What is stored, and where
+
+- **Settings, chat history and API keys** are stored in your browser's extension storage on your computer. API keys are encrypted (AES-GCM); with a password the encryption key is derived from it (PBKDF2) and never stored in readable form.
+- **Settings sync (optional, on by default):** settings are copied through your browser account's extension sync (chrome.storage.sync), handled by your browser vendor. API keys are synced only when they are protected by a password, and only in encrypted form. The password is never synced.
+- **History folder (optional):** if you choose a folder, every chat is saved there as a file so that you can sync it yourself (e.g. with OneDrive or Dropbox). These files are not encrypted.
+- **Windows Hello / Touch ID (optional):** a passkey on your computer unlocks a locally stored, encrypted copy of the key. It never leaves your computer.
+
+You can delete the history and the keys at any time in the settings, or by removing the extension.
+
+## What Margo does not do
+
+- No analytics, tracking, advertising or telemetry.
+- No selling or sharing of data, and no use of data for purposes unrelated to the features you use.
+- No reading of pages in the background: a page is read only when you ask with the page context turned on.
+
+## Contact
+
+Questions or problems: open an issue at https://github.com/lucky-pirates/margo/issues.

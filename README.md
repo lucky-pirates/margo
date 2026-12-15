@@ -35,6 +35,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - API keys are encrypted with AES-GCM. With a password, the key is derived from it (PBKDF2, 600,000 iterations) and kept only in the browser's session memory once unlocked.
 - Windows Hello / Touch ID unlock uses a passkey with the WebAuthn PRF extension: the operating system releases a secret only after you confirm, and that secret encrypts a copy of the key. The copy stays on that computer and is never synced; the password keeps working.
 - Each key is sent only to its own provider. Settings exports never contain keys or chat history.
+- Full privacy policy: [PRIVACY.md](PRIVACY.md).
 - Page content, subtitles and files are passed to the model as marked, untrusted data, so that instructions hidden in a page are less likely to steer the answer. Margo also warns you when content looks like such an attempt. No filter catches everything, so check important answers.
 
 <p align="center">

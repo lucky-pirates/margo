@@ -365,13 +365,23 @@ body {
   flex: 1;
 }
 
+/* Quiet link at the bottom of the history: the browser forgets folder access when the panel closes. */
 .folder-allow {
-  margin: 8px;
-  padding: 6px 10px;
-  border: 1px dashed var(--brand);
-  background: var(--brand-soft);
-  color: var(--brand-soft-fg);
-  font-size: 12.5px;
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.folder-allow:hover {
+  color: var(--fg);
+  background: var(--bg3);
 }
 
 .history-list {

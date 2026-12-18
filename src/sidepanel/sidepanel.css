@@ -6,21 +6,97 @@ body {
 }
 
 .unlock-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 8px;
-  background: #fff4d6;
-  color: #5a4300;
-  border-bottom: 1px solid var(--border);
+  padding: 12px 12px 4px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .unlock-bar {
-    background: #3a3218;
-    color: #f2dc9b;
-  }
+.unlock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg2);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.unlock-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.unlock-title svg,
+.passkey-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.unlock-title svg {
+  color: var(--accent);
+}
+
+.passkey-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--brand);
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.passkey-btn:hover {
+  background: var(--brand);
+  color: var(--brand-fg);
+}
+
+.passkey-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.unlock-or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+.unlock-or::before,
+.unlock-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.unlock-row {
+  display: flex;
+  gap: 6px;
+}
+
+.unlock-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+
+.unlock-row button {
+  border-radius: 8px;
 }
 
 /* Small green lock in the top-left corner: shown while the keys are unlocked, click to lock them. */
@@ -47,6 +123,34 @@ body {
   background: var(--bg3);
 }
 
+.lock-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 26px;
+  left: 0;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 0.2s ease-out 0.25s, transform 0.2s ease-out 0.25s;
+}
+
+.lock-btn:hover::after,
+.lock-btn:focus-visible::after {
+  opacity: 1;
+  transform: none;
+}
+
 .lock-btn svg {
   width: 14px;
   height: 14px;
@@ -55,11 +159,6 @@ body {
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.unlock-bar input {
-  flex: 1;
-  min-width: 100px;
 }
 
 .messages {
@@ -389,10 +488,11 @@ body {
   display: inline-block;
   width: 10px;
   height: 10px;
-  border: 2px solid var(--fg2);
-  border-top-color: transparent;
+  border: 2px solid color-mix(in srgb, var(--fg2) 25%, transparent);
+  border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  will-change: transform;
   vertical-align: middle;
 }
 
@@ -519,6 +619,55 @@ body {
   gap: 6px;
 }
 
+.model-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 2px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+.model-hint.hidden {
+  display: none;
+}
+
+.model-hint .hint-text {
+  flex: 1 1 100%;
+}
+
+.model-hint button {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.model-hint .hint-switch {
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: var(--brand-fg);
+}
+
+.model-hint .hint-switch:hover {
+  filter: brightness(1.06);
+}
+
+.model-hint .hint-keep {
+  border: 1px solid color-mix(in srgb, var(--fg2) 45%, transparent);
+  background: transparent;
+  color: var(--fg);
+}
+
+.model-hint .hint-keep:hover {
+  border-color: var(--fg2);
+}
+
 .pills {
   display: flex;
   flex-wrap: wrap;
@@ -532,13 +681,14 @@ body {
 
 .pills button {
   font-size: 12.5px;
-  font-weight: 400;
+  font-weight: 500;
   padding: 4px 12px;
   border-radius: 999px;
   background: transparent;
   border: 1px solid var(--border);
   color: var(--fg2);
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  /* Quick but gradual fade into full amber on hover. */
+  transition: background-color 0.3s ease-out, color 0.3s ease-out, border-color 0.3s ease-out;
 }
 
 .pills button:hover {

@@ -18,6 +18,8 @@ const SK = {
   'Set a password first.': 'Najprv nastav heslo.',
   'Cancelled.': 'Zrušené.',
   'Lock the API keys': 'Zamknúť API kľúče',
+  'API keys are unlocked. Click to lock them; Margo will ask for the password again.':
+    'API kľúče sú odomknuté. Kliknutím ich zamkneš, Margo si potom znova vypýta heslo.',
   'many languages': 'mnoho jazykov',
   'no API key': 'chýba API kľúč',
   'Loading…': 'Načítavam…',
@@ -88,6 +90,17 @@ const SK = {
   'Compare with another model': 'Porovnať s iným modelom',
   Compare: 'Porovnať',
   'Stopped.': 'Zastavené.',
+  'Keys saved ✓ Suggested models were added to Models; change them as you like.':
+    'Kľúče uložené ✓ Do sekcie Modely pribudli odporúčané modely, môžeš si ich upraviť.',
+  'You are continuing from the answer of {model}. Which model should answer?':
+    'Pokračuješ od odpovede modelu {model}. Ktorý model má odpovedať?',
+  'Switch to {model}': 'Prepnúť na {model}',
+  'Keep {model}': 'Ponechať {model}',
+  'The answer is incomplete: the model reached its length limit.': 'Odpoveď je neúplná: model dosiahol svoj limit dĺžky.',
+  'The answer is incomplete: the connection to the provider ended before the model finished.':
+    'Odpoveď je neúplná: spojenie s poskytovateľom sa skončilo skôr, ako model dopísal.',
+  'The answer is incomplete: the provider reported an error while answering.': 'Odpoveď je neúplná: poskytovateľ počas odpovede nahlásil chybu.',
+  "The answer is incomplete: the provider's content filter stopped it.": 'Odpoveď je neúplná: zastavil ju filter obsahu poskytovateľa.',
   '⚠ The page or file contains text that tries to give instructions to AI. Margo passes it to the model as data only, but check the answer carefully.':
     '⚠ Stránka alebo súbor obsahuje text, ktorý sa snaží dávať pokyny AI. Margo ho modelu odovzdá len ako údaje, ale odpoveď si radšej skontroluj.',
   'Look at the attached files.': 'Pozri sa na priložené súbory.',
@@ -102,6 +115,9 @@ const SK = {
   'History is empty.': 'História je prázdna.',
   Delete: 'Vymazať',
   '🔒 API keys are locked.': '🔒 API kľúče sú zamknuté.',
+  'API keys are locked': 'API kľúče sú zamknuté',
+  'Unlock with Windows Hello / Touch ID': 'Odomknúť cez Windows Hello / Touch ID',
+  'or with your password': 'alebo heslom',
   Password: 'Heslo',
   Unlock: 'Odomknúť',
   'Choose model': 'Vybrať model',
@@ -158,9 +174,10 @@ const SK = {
   'Instruction for the model (system prompt)': 'Inštrukcia pre model (systémový prompt)',
   'E.g.: Answer briefly and to the point. I am a programmer, no need to explain technical terms.':
     'Napr.: Odpovedaj stručne a vecne. Som programátor, technické pojmy netreba vysvetľovať.',
-  'The AI may search the web when it needs to': 'AI môže vyhľadávať na internete, keď to potrebuje',
-  Search: 'Vyhľadávanie',
-  "The model's own search; the engine below when it has none": 'Vlastné vyhľadávanie modelu, ak ho nemá, tak vyhľadávač nižšie',
+  'Web search': 'Vyhľadávanie na internete',
+  'Search mode': 'Režim vyhľadávania',
+  '≈ {min}–{max} input tokens': '≈ {min}–{max} vstupných tokenov',
+  "Model's own search, else the engine below": 'Vlastné vyhľadávanie modelu, inak vyhľadávač nižšie',
   'Always the engine below': 'Vždy vyhľadávač nižšie',
   'Search engine': 'Vyhľadávač',
   'Exa (about $0.007 per search)': 'Exa (cca 0,007 $ za vyhľadávanie)',
@@ -351,7 +368,7 @@ export function t(text, vars) {
 }
 
 const originalText = new WeakMap();
-const ATTRS = ['title', 'placeholder', 'aria-label'];
+const ATTRS = ['title', 'placeholder', 'aria-label', 'data-tip'];
 
 /** Translates static text inside `root`. Elements marked data-no-i18n (and their children) are skipped. */
 export function applyI18n(root = document.body) {

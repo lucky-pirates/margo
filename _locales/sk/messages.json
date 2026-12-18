@@ -3,7 +3,7 @@
     "message": "Margo"
   },
   "appDesc": {
-    "message": "Prispôsobiteľná AI v bočnom paneli: akýkoľvek model cez OpenRouter a ďalšie, vlastné tlačidlá, vyhľadávanie, premýšľanie a hlas."
+    "message": "AI asistent v bočnom paneli: pýtaj sa na stránku, ktorú čítaš, alebo si ju zhrň, s vlastným API kľúčom."
   },
   "openApp": {
     "message": "Otvoriť Margo"

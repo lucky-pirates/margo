@@ -68,6 +68,13 @@ const state = {
 
 const modelName = (provider, id) => nameOf(state.modelInfo, provider, id);
 const modelLabel = (provider, id) => labelOf(state.modelInfo, provider, id);
+/** The model OpenRouter's Auto picked for this answer, if any. */
+const autoPick = (r) => (r.model === 'openrouter/auto' && r.usage?.model && r.usage.model !== r.model ? r.usage.model : null);
+/** Label of the answering model: "Auto → picked model" for Auto. */
+const answerLabel = (r, name = modelLabel) => {
+  const pick = autoPick(r);
+  return pick ? `Auto → ${modelName(r.provider, pick)}` : name(r.provider, r.model);
+};
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -121,6 +128,47 @@ function renderModelPill() {
   $('model-name').textContent = modelName(m.provider, m.model);
   $('btn-model').title = `${modelLabel(m.provider, m.model)}\n${formatPrice(state.modelInfo[modelKey(m.provider, m.model)])}`;
   renderToggles();
+  renderModelHint();
+}
+
+/** The other model's answer the next question would continue from, or null. */
+function otherModelAnswer() {
+  const last = state.conv?.messages.at(-1);
+  const r = last?.role === 'assistant' ? last.responses[last.active] : null;
+  const m = state.settings.selectedModels[0];
+  if (!r || r.status !== 'done' || (r.provider === m.provider && r.model === m.model)) return null;
+  const key = `${last.id}|${r.id}`;
+  return state.hintDismissed === key ? null : { r, key };
+}
+
+/**
+ * Asked on Send when the active answer tab is another model's: the question goes to the
+ * model the user picks here.
+ */
+function renderModelHint() {
+  const box = $('model-hint');
+  const other = state.pendingSend && otherModelAnswer();
+  if (!other) state.pendingSend = null;
+  box.classList.toggle('hidden', !other);
+  box.textContent = '';
+  if (!other) return;
+  const { r, key } = other;
+  const m = state.settings.selectedModels[0];
+  const name = modelName(r.provider, r.model);
+  const go = async (switchModel) => {
+    const pending = state.pendingSend;
+    state.pendingSend = null;
+    state.hintDismissed = key;
+    if (switchModel) await setChatModel({ provider: r.provider, model: r.model });
+    renderModelHint();
+    if (pending) send(...pending);
+  };
+  box.append(
+    el('span', { class: 'hint-text' }, t('You are continuing from the answer of {model}. Which model should answer?', { model: name })),
+    el('button', { class: 'hint-switch', onclick: () => go(true) }, t('Switch to {model}', { model: name })),
+    el('button', { class: 'hint-keep', onclick: () => go(false) }, t('Keep {model}', { model: modelName(m.provider, m.model) })),
+  );
+  box.querySelector('.hint-switch').focus();
 }
 
 /** mode 'select' changes the chat model; mode 'compare' answers message `msg` again with another model. */
@@ -202,6 +250,10 @@ async function pickModel(f) {
     await compareWith(state.picker.msg, entry);
     return;
   }
+  await setChatModel(entry);
+}
+
+async function setChatModel(entry) {
   state.settings = await saveSettings({ selectedModels: [entry] });
   renderModelPill();
   await refreshLockState();
@@ -304,6 +356,7 @@ async function refreshLockState() {
   $('unlock-bar').classList.toggle('hidden', !locked);
   $('lock-btn').classList.toggle('hidden', !(status.mode === 'password' && status.unlocked));
   $('unlock-passkey-btn').classList.toggle('hidden', !status.passkey);
+  $('unlock-or').classList.toggle('hidden', !status.passkey);
   return !locked;
 }
 
@@ -592,6 +645,7 @@ function askMicPermission() {
 // ---------------------------------------------------------------- rendering messages
 
 function renderConversation(scroll = true) {
+  renderModelHint();
   const box = $('messages');
   const keepTop = box.scrollTop;
   box.textContent = '';
@@ -792,11 +846,12 @@ function fillAssistant(node, msg) {
             onclick: () => {
               msg.active = i;
               fillAssistant(node, msg);
+              renderModelHint();
               saveConversation(state.conv);
             },
           },
-          modelLabel(r.provider, r.model),
-          r.status === 'streaming' ? el('span', { class: 'spinner' }) : null,
+          answerLabel(r),
+          r.status === 'streaming' ? spinner() : null,
         ),
       );
     });
@@ -868,9 +923,10 @@ function fillResponseBody(body, msg, r) {
       ),
     );
   }
+  if (r.status === 'done' && CUT_NOTES[r.usage?.finish]) body.append(el('div', { class: 'resp-note' }, t(CUT_NOTES[r.usage.finish])));
   if (r.searchNote) body.append(el('div', { class: 'resp-note' }, r.searchNote));
   if (r.error) body.append(el('div', { class: 'resp-error' }, `⚠ ${r.error}`));
-  if (thinkingNow && !brainShown) body.append(el('span', { class: 'spinner' }));
+  if (thinkingNow && !brainShown) body.append(spinner());
   body.querySelectorAll('.code-block').forEach((block, i) => {
     const code = block.querySelector('code');
     const copy = copyButton(() => code.textContent);
@@ -897,9 +953,12 @@ function downloadCode(text, lang, index) {
 }
 
 function renderResponseFoot(msg, r) {
-  const info = state.modelInfo[modelKey(r.provider, r.model)];
-  const full = [modelLabel(r.provider, r.model)];
-  const short = [modelName(r.provider, r.model)];
+  const pick = autoPick(r);
+  // Auto has no price of its own: the picked model's prices split the bill into tokens and search.
+  const info = state.modelInfo[modelKey(r.provider, pick || r.model)];
+  const full = [answerLabel(r)];
+  const short = [answerLabel(r, modelName)];
+  if (pick && info) full.push(formatPrice(info));
   if (r.usage && (r.usage.input || r.usage.output)) {
     full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
     const c = costOf(info, r.usage);
@@ -927,6 +986,24 @@ function renderResponseFoot(msg, r) {
   );
   return actions;
 }
+
+/**
+ * A spinner whose turn follows the clock: answers re-render on every chunk, and a new
+ * element would restart the animation each time, which looks like stuttering.
+ */
+function spinner() {
+  const s = el('span', { class: 'spinner' });
+  s.style.animationDelay = `-${(Date.now() % 800) / 1000}s`;
+  return s;
+}
+
+/** Why an answer ended early, by the finish reason the provider reported. */
+const CUT_NOTES = {
+  length: 'The answer is incomplete: the model reached its length limit.',
+  cut: 'The answer is incomplete: the connection to the provider ended before the model finished.',
+  error: 'The answer is incomplete: the provider reported an error while answering.',
+  content_filter: "The answer is incomplete: the provider's content filter stopped it.",
+};
 
 const pendingRender = new Set();
 function scheduleRender(msg) {
@@ -957,7 +1034,11 @@ function systemPrompt(nonce) {
     'Format answers with Markdown when it helps readability.',
   ];
   const lang = languageName(s.language, 'en');
-  if (lang) lines.push(`Always answer in ${lang}, unless the user explicitly asks for another language.`);
+  if (lang) {
+    lines.push(
+      `Always answer in ${lang}, even when the question, the button instruction, the page or the files are in another language, unless the user explicitly asks for another language.`,
+    );
+  }
   else lines.push('Answer in the language the user writes in.');
   if (s.systemPrompt?.trim()) lines.push('', 'Additional instructions from the user:', s.systemPrompt.trim());
   return lines.join('\n');
@@ -994,11 +1075,16 @@ function apiMessages(upto, provider, model, nonce) {
       fullCtx.add(i);
     }
   }
+  // Models tend to answer in the language of the question (e.g. an English button prompt),
+  // so the answer language is repeated right after the latest question.
+  const lang = languageName(state.settings.language, 'en');
   return msgs.map((m, i) => {
     if (m.role === 'user') {
       // Text files go inside the untrusted wrapper (userText); only images and PDFs stay attachments.
       const media = (m.attachments || []).filter((a) => a.kind !== 'text');
-      return { role: 'user', text: userText(m, fullCtx.has(i), nonce), attachments: media };
+      let text = userText(m, fullCtx.has(i), nonce);
+      if (lang && i === msgs.length - 1) text += `\n\n(Answer in ${lang}.)`;
+      return { role: 'user', text, attachments: media };
     }
     const own = m.responses.find((r) => r.provider === provider && r.model === model && r.content);
     const r = own || m.responses[m.active] || m.responses.find((x) => x.content);
@@ -1111,6 +1197,7 @@ async function runResponse(msg, r, index) {
     state.running.delete(r.id);
     scheduleRender(msg);
     updateSendButton();
+    renderModelHint();
     await saveConversation(state.conv);
   }
 }
@@ -1119,6 +1206,12 @@ async function send(text, { label = null, forceContext = false } = {}) {
   text = text.trim();
   const attachments = state.attachments;
   if ((!text && !attachments.length) || state.running.size) return;
+  if (otherModelAnswer()) {
+    // Ask first which model should answer; the question is sent after the choice.
+    state.pendingSend = [text, { label, forceContext }];
+    renderModelHint();
+    return;
+  }
   if (!text) text = t('Look at the attached files.');
   if (state.recognition) state.recognition.stop();
   if (!(await refreshLockState())) {

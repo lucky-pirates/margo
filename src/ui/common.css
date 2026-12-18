@@ -61,6 +61,7 @@ button {
   background: var(--bg2);
   border-radius: 8px;
   padding: 6px 12px;
+  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out, filter 0.2s ease-out;
 }
 
 button:hover {

@@ -33,6 +33,7 @@ import {
   PROVIDERS,
   PROVIDER_ORDER,
   listModels,
+  starterModels,
   formatPrice,
   configureProviders,
   modelKey as mkey,
@@ -85,13 +86,32 @@ function initAnswers() {
   $('system-prompt').addEventListener('input', (e) => saveSoon({ systemPrompt: e.target.value }));
 
   $('web-search').checked = settings.webSearch !== false;
-  $('web-search').addEventListener('change', (e) => saveSoon({ webSearch: e.target.checked }));
+  const searchDeps = () => {
+    // Search settings are greyed out while web search is off.
+    for (const id of ['search-mode', 'search-engine']) {
+      $(id).disabled = !$('web-search').checked;
+      $(id).closest('.field').classList.toggle('off', !$('web-search').checked);
+    }
+  };
+  $('web-search').addEventListener('change', (e) => {
+    saveSoon({ webSearch: e.target.checked });
+    searchDeps();
+  });
+  searchDeps();
   $('search-engine').value = SEARCH_ENGINES.includes(settings.searchEngine) ? settings.searchEngine : 'exa';
   $('search-mode').value = settings.searchMode === 'always' ? 'always' : 'auto';
   $('search-mode').addEventListener('change', (e) => saveSoon({ searchMode: e.target.value }));
   $('search-engine').addEventListener('change', (e) => saveSoon({ searchEngine: e.target.value }));
 
   $('max-context').value = settings.maxContextChars;
+  // Rough input-token estimate: about 4 characters per token in English, 2.5 in Slovak and similar.
+  const showTokens = () => {
+    const n = Number($('max-context').value) || 0;
+    const k = (x) => (x >= 1000 ? `${Math.round(x / 1000)}k` : String(Math.round(x)));
+    $('max-context-tokens').textContent = n ? t('≈ {min}–{max} input tokens', { min: k(n / 4), max: k(n / 2.5) }) : '';
+  };
+  showTokens();
+  $('max-context').addEventListener('input', showTokens);
   $('max-context').addEventListener('change', (e) => {
     const v = Math.max(5000, Number(e.target.value) || 100000);
     e.target.value = v;
@@ -813,18 +833,53 @@ function initVault() {
   $('save-keys').addEventListener('click', async () => {
     const keys = (await getKeys()) || {};
     let changed = 0;
+    const added = [];
     document.querySelectorAll('#providers input[data-provider]').forEach((inp) => {
       const v = inp.value.trim();
       if (v) {
+        if (!keys[inp.dataset.provider]) added.push(inp.dataset.provider);
         keys[inp.dataset.provider] = v;
         changed++;
       }
     });
     await saveKeys(keys);
-    $('keys-status').textContent = changed ? t('Keys saved ✓') : t('Nothing changed.');
-    setTimeout(() => ($('keys-status').textContent = ''), 2500);
+    const suggested = await suggestModels(added, keys);
+    $('keys-status').textContent = suggested
+      ? t('Keys saved ✓ Suggested models were added to Models; change them as you like.')
+      : changed
+        ? t('Keys saved ✓')
+        : t('Nothing changed.');
+    setTimeout(() => ($('keys-status').textContent = ''), suggested ? 8000 : 2500);
     renderVault();
   });
+}
+
+/**
+ * A provider that just got its first key and has no favourites yet (OpenRouter: only Auto)
+ * gets a starter list, so a new user is not left facing hundreds of models.
+ */
+async function suggestModels(providers, keys) {
+  let count = 0;
+  for (const provider of providers) {
+    const own = settings.favoriteModels.filter((f) => f.provider === provider);
+    if (own.some((f) => f.model !== 'openrouter/auto')) continue;
+    try {
+      const models = await listModels(provider, keys[provider], settings);
+      for (const id of starterModels(provider, models)) {
+        if (settings.favoriteModels.some((f) => f.provider === provider && f.model === id)) continue;
+        settings.favoriteModels.push({ provider, model: id });
+        count++;
+      }
+    } catch {
+      /* the model list could not be loaded: the user picks models by hand */
+    }
+  }
+  if (!count) return 0;
+  saveSoon({ favoriteModels: settings.favoriteModels });
+  await loadInfo();
+  renderFavs();
+  renderModelList();
+  return count;
 }
 
 function alertInline(text) {

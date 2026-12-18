@@ -236,6 +236,24 @@ export async function listModels(provider, apiKey, settings, force = false) {
 
 export const modelKey = (provider, id) => `${provider}|${id}`;
 
+/**
+ * Suggested favourites after a key is added: the newest model of each family the provider
+ * offers. Families are patterns (matched on id or name), so the list does not go stale.
+ */
+const STARTER_FAMILIES = {
+  openrouter: [/^openrouter\/auto$/, /qwen[\d.]*[- ]flash/i, /deepseek[- ]v[\d.]+[- ]flash/i, /gpt-[\d.]+[- ]luna/i, /gpt-[\d.]+[- ]terra/i, /^google\/gemini-(?!.*(lite|image|tts|audio|live))[\w.-]*flash$/, /claude[- ]sonnet[- ][\d.-]+$/i],
+  openai: [/^gpt-[\d.]+-luna$/, /^gpt-[\d.]+-terra$/],
+  anthropic: [/^claude-haiku-\d+(-\d+)?$/, /^claude-sonnet-\d+(-\d+)?$/],
+};
+
+export function starterModels(provider, models) {
+  const usable = models.filter((m) => !/[:~]|preview|batch|-pro\b/i.test(m.id));
+  const newest = (a, b) => b.id.localeCompare(a.id, 'en', { numeric: true });
+  return (STARTER_FAMILIES[provider] || [])
+    .map((re) => usable.filter((m) => re.test(m.id) || re.test(m.name || '')).sort(newest)[0]?.id)
+    .filter(Boolean);
+}
+
 /** All cached models as a map "provider|id" -> model info (no network). */
 export async function loadModelInfo() {
   const { modelCache = {} } = await chrome.storage.local.get('modelCache');
@@ -582,11 +600,17 @@ export async function streamChat({
     const msgAnn = ev.choices?.[0]?.message?.annotations;
     if (msgAnn) emitAnnotations(msgAnn, onSource);
     if (ev.venice_parameters?.web_search_citations) emitAnnotations(ev.venice_parameters.web_search_citations, onSource);
+    // OpenRouter names the model that answered (Auto picks one per request).
+    if (ev.model && !usage.model) usage.model = ev.model;
+    const finish = ev.choices?.[0]?.finish_reason;
+    if (finish) usage.finish = finish;
     if (ev.usage) {
       usage.input = ev.usage.prompt_tokens || usage.input;
       usage.output = ev.usage.completion_tokens || usage.output;
       if (typeof ev.usage.cost === 'number') usage.cost = ev.usage.cost;
     }
   }
+  // A stream that ends with neither a finish reason nor usage was cut off on the way.
+  if (!usage.finish && !usage.input && !usage.output) usage.finish = 'cut';
   return { usage };
 }

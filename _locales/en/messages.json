@@ -3,7 +3,7 @@
     "message": "Margo"
   },
   "appDesc": {
-    "message": "Customizable side panel AI: any model via OpenRouter & more, custom prompt buttons, web search, reasoning, voice input and output."
+    "message": "AI assistant in the side panel: ask about the page you are reading or summarize it, using your own API key."
   },
   "openApp": {
     "message": "Open Margo"

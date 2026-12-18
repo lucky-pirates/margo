@@ -135,12 +135,14 @@ export async function unlock(password) {
 
 /** Locks the keys. A remembered key is forgotten too, so the password is needed again. */
 export async function lock() {
-  await chrome.storage.session.remove('vaultKey');
+  // Forget the remembered key first: removing the session key wakes listeners that read the
+  // vault, and with the remembered key still there they would unlock it again at once.
   const vault = await getVault();
   if (vault?.rememberedKey) {
     delete vault.rememberedKey;
     await chrome.storage.local.set({ vault });
   }
+  await chrome.storage.session.remove('vaultKey');
 }
 
 /**

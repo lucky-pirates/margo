@@ -1,4 +1,4 @@
-# Margo
+# Margo AI Side Panel
 
 **An AI assistant in the browser side panel (Microsoft Edge, Google Chrome) that works with the page you are reading.**
 

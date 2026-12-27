@@ -192,10 +192,11 @@ export function isYouTubeVideo(url) {
 }
 
 /**
+ * Reads `tab`, or the active one.
  * Returns {title, url, text, selection, kind: 'page'|'youtube', note?} or throws with a readable message.
  */
-export async function getPageContext({ maxChars = 100000, language = 'sk' } = {}) {
-  const tab = await getActiveTab();
+export async function getPageContext({ maxChars = 100000, language = 'sk', tab = null } = {}) {
+  tab ||= await getActiveTab();
   if (!tab || !tab.id) throw new Error(t('Could not find the active tab.'));
   if (!/^(https?|file):/.test(tab.url || '')) {
     throw new Error(t('This page (an internal browser page) cannot be read.'));

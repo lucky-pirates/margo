@@ -14,6 +14,7 @@ Margo has no servers of its own, no accounts and no analytics. The author receiv
 | --- | --- | --- |
 | Your questions, attached images, PDFs and text files | When you send a message | The AI provider you selected (e.g. OpenRouter, OpenAI, Anthropic, Venice.ai, Routstr, a local Ollama server or an API address you entered) |
 | Text of the open web page or YouTube subtitles | Only when the page context ("This page" / "This video") is on, or when you click a panel button that uses it | The same AI provider, together with your question |
+| Text of other open tabs | Only of the tabs you tick in the list of open tabs, when you send the question. The list itself (titles and addresses) stays in the panel | The same AI provider, together with your question |
 | Text you select on a web page and a short part of the page around it | Only when you click an action in the menu under the selected text (a button can also add the whole page, if you turn that on) | The same AI provider |
 | Recorded voice | Only while you dictate and only if you chose an AI provider for dictation (by default the browser's own speech recognition is used) | That provider (OpenAI or the custom API you entered) |
 | Text to be read aloud | Only if you chose Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
@@ -34,7 +35,7 @@ You can delete the history and the keys at any time in the settings, or by remov
 
 - No analytics, tracking, advertising or telemetry.
 - No selling or sharing of data, and no use of data for purposes unrelated to the features you use.
-- No reading of pages in the background: a page is read only when you ask with the page context turned on, or click an action in the menu under selected text. To show that menu, a small script runs in web pages and notices when you select text; it sends nothing anywhere until you click. The menu can be turned off in the settings.
+- No reading of pages in the background: a page is read only when you ask with the page context turned on, pick its tab for a question, or click an action in the menu under selected text. To show that menu, a small script runs in web pages and notices when you select text; it sends nothing anywhere until you click. The menu can be turned off in the settings.
 
 ## Contact
 

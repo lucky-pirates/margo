@@ -35,6 +35,7 @@ import {
 import { renderMarkdown } from '../lib/markdown.js';
 import { languageName } from '../lib/languages.js';
 import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-context.js';
+import { listTabs, readTabs } from '../lib/tabs.js';
 import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
@@ -59,6 +60,8 @@ const state = {
   modelInfo: {}, // "provider|id" -> model info from cache
   running: new Map(), // response id -> AbortController
   attachments: [], // pending attachments for the next message
+  tabs: [], // open tabs picked for the next question: {id, title, url}
+  readingTabs: false, // the picked tabs are being read, the question is sent right after
   quote: null, // text selected on a page that the next question is about
   selectionQueue: null, // selection menu request waiting for a running answer or for unlocking
   picker: { mode: 'select', msg: null, anchor: null },
@@ -184,9 +187,53 @@ function openPicker(mode = 'select', msg = null, anchor = $('btn-model')) {
   state.picker.msg = msg;
   state.picker.anchor = anchor;
   $('picker-title').textContent = mode === 'compare' ? t('Compare with:') : '';
+  $('picker-manage').classList.remove('hidden');
+  $('picker-done').classList.add('hidden');
   $('picker').classList.remove('hidden');
   renderPickerList();
   placePicker();
+}
+
+/** The same menu with checkboxes: which open tabs the next question is about. */
+async function openTabPicker(anchor) {
+  if (state.readingTabs) return;
+  const { here, elsewhere } = await listTabs();
+  state.picker = { mode: 'tabs', msg: null, anchor };
+  $('picker-title').textContent = t('Tabs for the next question:');
+  $('picker-manage').classList.add('hidden');
+  $('picker-done').classList.remove('hidden');
+  const row = (tab) => {
+    const box = el('input', {
+      type: 'checkbox',
+      onchange: () => {
+        const others = state.tabs.filter((x) => x.id !== tab.id);
+        setTabs(box.checked ? [...others, { id: tab.id, title: tab.title || tab.url, url: tab.url }] : others);
+      },
+    });
+    box.checked = state.tabs.some((x) => x.id === tab.id);
+    return el(
+      'li',
+      { class: 'tab' },
+      el(
+        'label',
+        { title: tab.title },
+        box,
+        el(
+          'div',
+          { class: 'm-text' },
+          el('div', { class: 'm-name' }, `${isYouTubeVideo(tab.url) ? '▶ ' : ''}${tab.title || tab.url}`),
+          el('div', { class: 'm-meta' }, [new URL(tab.url).hostname.replace(/^www\./, ''), tab.active && here.includes(tab) ? t('This page') : ''].filter(Boolean).join(' · ')),
+        ),
+      ),
+    );
+  };
+  const rows = here.map(row);
+  if (elsewhere.length) rows.push(el('li', { class: 'caption' }, t('Tabs in other windows:')), ...elsewhere.map(row));
+  if (!rows.length) rows.push(el('li', { class: 'empty' }, t('There are no tabs that can be read.')));
+  $('picker-list').replaceChildren(...rows);
+  $('picker').classList.remove('hidden');
+  placePicker();
+  $('picker-list').querySelector('input')?.focus();
 }
 
 /** Shows the picker as a small light menu next to the button that opened it. */
@@ -210,7 +257,32 @@ function placePicker() {
 }
 
 function closePicker() {
+  const picked = state.picker.mode === 'tabs' && !$('picker').classList.contains('hidden');
   $('picker').classList.add('hidden');
+  if (picked) $('input').focus();
+}
+
+/** The tabs picked for the next question, shown above the input field. */
+function setTabs(tabs) {
+  state.tabs = tabs;
+  $('tab-chips').replaceChildren(
+    ...tabs.map((tab) =>
+      el(
+        'span',
+        { class: 'att', title: `${tab.title}\n${tab.url}` },
+        isYouTubeVideo(tab.url) ? '▶' : '📄',
+        el('span', { class: 'att-name' }, tab.title),
+        el(
+          'button',
+          { class: 'att-x', title: t('Remove'), onclick: () => !state.readingTabs && setTabs(state.tabs.filter((x) => x.id !== tab.id)) },
+          '✕',
+        ),
+      ),
+    ),
+  );
+  $('btn-tabs').classList.toggle('on', tabs.length > 0);
+  renderPlaceholder();
+  renderContextToggle();
 }
 
 function renderPickerList() {
@@ -285,7 +357,7 @@ async function renderQuickButtons() {
       {
         class: 'yt',
         title: t('Reads the video subtitles (turns them on for a moment and off again) and summarizes the content'),
-        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true, model: state.settings.youtubeModel }),
+        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true, pageOnly: true, model: state.settings.youtubeModel }),
       },
       t('Summarize video'),
     );
@@ -312,8 +384,19 @@ async function renderQuickButtons() {
 }
 
 async function renderContextToggle() {
-  const on = state.settings.pageContext;
   const btn = $('btn-context');
+  const picked = state.tabs;
+  if (picked.length) {
+    // Picked tabs replace the open page.
+    btn.classList.add('on');
+    btn.setAttribute('aria-checked', 'true');
+    $('ctx-label').textContent = t('Tabs: {n}', { n: picked.length });
+    btn.title = t('The answer will use the tabs you picked, not the open page:\n{tabs}\nClick to change them.', {
+      tabs: picked.map((x) => `• ${x.title}`).join('\n'),
+    });
+    return;
+  }
+  const on = state.settings.pageContext;
   btn.classList.toggle('on', on);
   btn.setAttribute('aria-checked', String(on));
   let page = '';
@@ -325,6 +408,7 @@ async function renderContextToggle() {
   } catch {
     /* ignore */
   }
+  if (state.tabs.length) return; // picked in the meantime
   $('ctx-label').textContent = video ? t('This video') : t('This page');
   btn.title = on
     ? t('Page context: ON\nThe answer will use the content of the active tab:\n{page}', { page })
@@ -446,13 +530,21 @@ function renderAttachments() {
 
 // ---------------------------------------------------------------- selected text
 
+function renderPlaceholder() {
+  $('input').placeholder = state.quote
+    ? t('Ask about the selected text…')
+    : state.tabs.length
+      ? t('Ask about the picked tabs…')
+      : t('Ask anything…');
+}
+
 /** The selected text the next question is about, shown above the input field. */
 function setQuote(quote) {
   state.quote = quote;
   const box = $('quote');
   box.classList.toggle('hidden', !quote);
   box.textContent = '';
-  $('input').placeholder = quote ? t('Ask about the selected text…') : t('Ask anything…');
+  renderPlaceholder();
   if (!quote) return;
   box.append(
     el('span', { class: 'quote-text', title: quote.title }, quote.text.slice(0, 500)),
@@ -462,8 +554,14 @@ function setQuote(quote) {
 
 const sameUrl = (a, b) => !!a && !!b && a.split('#')[0] === b.split('#')[0];
 
-/** The page the current chat is about: the last one shared in it. */
-const chatUrl = () => state.conv.messages.findLast((m) => m.context)?.context.url;
+/** Pages a question was sent with: the open one, or the picked tabs. */
+const pagesOf = (m) => [m.context, ...(m.tabs || [])].filter(Boolean);
+
+/** Whether the current chat is about this page: it is among the last ones shared in it. */
+const chatIsAbout = (url) => {
+  const last = state.conv.messages.findLast((m) => pagesOf(m).length);
+  return !!last && pagesOf(last).some((p) => sameUrl(p.url, url));
+};
 
 /** An action from the selection menu. It waits while an answer is being written or the keys are locked. */
 async function runSelection(request) {
@@ -471,14 +569,14 @@ async function runSelection(request) {
   const button = state.settings.selectionActions.find((b) => b.id === action);
   if (!button) return;
   const model = ownModel(button.model);
-  if (state.running.size || !(await refreshLockState(model))) {
+  if (state.running.size || state.readingTabs || !(await refreshLockState(model))) {
     state.selectionQueue = request;
     return;
   }
   state.selectionQueue = null;
   const quote = { text: request.text.slice(0, state.settings.maxContextChars), around, title, url };
   // One page, one chat: text from another page starts a new one.
-  if (state.conv.messages.length && !sameUrl(chatUrl(), url)) {
+  if (state.conv.messages.length && !chatIsAbout(url)) {
     state.conv = newConversation();
     renderConversation();
   }
@@ -738,13 +836,9 @@ function renderConversation(scroll = true) {
 function renderMessage(msg) {
   if (msg.role === 'user') {
     const quoted = msg.context?.quoted;
-    const ctx = msg.context
-      ? el(
-          'span',
-          { class: 'ctx-chip', title: msg.context.url },
-          `${msg.context.kind === 'youtube' ? '▶' : '📄'} ${msg.context.title}`,
-        )
-      : null;
+    const ctx = pagesOf(msg).map((p) =>
+      el('span', { class: 'ctx-chip', title: p.url }, `${p.kind === 'youtube' ? '▶' : '📄'} ${p.title}`),
+    );
     const atts = msg.attachments?.length
       ? el(
           'div',
@@ -1105,7 +1199,7 @@ function systemPrompt(nonce) {
   const s = state.settings;
   const lines = [
     "You are Margo, a helpful AI assistant running in the side panel of the user's web browser.",
-    'The user may share the web page or video they have open, text they selected, or attached files. Use them to answer.',
+    'The user may share the web page or video they have open, several open tabs, text they selected, or attached files. Use them to answer.',
     ...guardRules(nonce),
     'Format answers with Markdown when it helps readability.',
   ];
@@ -1120,8 +1214,13 @@ function systemPrompt(nonce) {
   return lines.join('\n');
 }
 
-function userText(msg, includeContext, nonce) {
+/** `full` holds the pages whose whole text goes into this request. */
+function userText(msg, full, nonce) {
   const parts = [];
+  const pageText = (p) =>
+    full.has(p)
+      ? wrapUntrusted(nonce, p.kind === 'youtube' ? 'video' : 'page', p.text, { title: p.title, url: p.url })
+      : `(The page "${p.title}", ${p.url}, was also shared elsewhere in this conversation.)`;
   const ctx = msg.context;
   for (const f of (msg.attachments || []).filter((a) => a.kind === 'text')) {
     parts.push(wrapUntrusted(nonce, 'file', f.data, { name: f.name }));
@@ -1130,12 +1229,13 @@ function userText(msg, includeContext, nonce) {
     if (ctx.kind === 'selection') {
       // Only the selected text was shared, with a little of the page around it.
       if (ctx.text) parts.push(wrapUntrusted(nonce, 'text around the selection', ctx.text, { title: ctx.title, url: ctx.url }));
-    } else if (includeContext) {
-      parts.push(wrapUntrusted(nonce, ctx.kind === 'youtube' ? 'video' : 'page', ctx.text, { title: ctx.title, url: ctx.url }));
-    } else {
-      parts.push(`(The page "${ctx.title}", ${ctx.url}, was shared earlier in this conversation.)`);
-    }
+    } else parts.push(pageText(ctx));
     if (ctx.selection) parts.push(wrapUntrusted(nonce, 'selected-text', ctx.selection));
+  }
+  if (msg.tabs?.length) {
+    parts.push(`The user picked these open browser tabs for the question (${msg.tabs.length}). Refer to them by their titles.`);
+    parts.push(...msg.tabs.map(pageText));
+    if (msg.tabsFailed) parts.push(`(Picked tabs that could not be read: ${msg.tabsFailed}. Say that they are missing.)`);
   }
   if (msg.instruction) parts.push(msg.instruction);
   parts.push(msg.content);
@@ -1147,13 +1247,11 @@ function apiMessages(upto, provider, model, nonce) {
   const msgs = state.conv.messages.slice(0, upto);
   // Send each page's full text only once (at its latest occurrence).
   const seen = new Set();
-  const fullCtx = new Set();
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const c = msgs[i].context;
-    if (msgs[i].role === 'user' && c && c.kind !== 'selection' && !seen.has(c.url)) {
-      seen.add(c.url);
-      fullCtx.add(i);
-    }
+  const full = new Set();
+  for (const page of msgs.flatMap(pagesOf).reverse()) {
+    if (page.kind === 'selection' || seen.has(page.url)) continue;
+    seen.add(page.url);
+    full.add(page);
   }
   // Models tend to answer in the language of the question (e.g. an English button prompt),
   // so the answer language is repeated right after the latest question.
@@ -1162,7 +1260,7 @@ function apiMessages(upto, provider, model, nonce) {
     if (m.role === 'user') {
       // Text files go inside the untrusted wrapper (userText); only images and PDFs stay attachments.
       const media = (m.attachments || []).filter((a) => a.kind !== 'text');
-      let text = userText(m, fullCtx.has(i), nonce);
+      let text = userText(m, full, nonce);
       if (lang && i === msgs.length - 1) text += `\n\n(Answer in ${lang}.)`;
       return { role: 'user', text, attachments: media };
     }
@@ -1295,9 +1393,10 @@ async function runResponse(msg, r, index) {
 /**
  * `quote` is the text selected on a page for a selection menu action. Such an action sends only that
  * text: the whole page only with `forceContext`, and never the files or the quote prepared for the next question.
+ * `pageOnly` is a question about the open page even when other tabs are picked for the next one.
  * `model` is the button's own model; without it the one selected in the panel answers.
  */
-async function send(text, { label = null, forceContext = false, quote = null, model = null } = {}) {
+async function send(text, { label = null, forceContext = false, quote = null, model = null, pageOnly = false } = {}) {
   text = text.trim();
   const quoteOnly = !!quote;
   if (!quoteOnly && !label && state.quote) {
@@ -1307,10 +1406,11 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   }
   model = ownModel(model);
   const attachments = quoteOnly ? [] : state.attachments;
-  if ((!text && !attachments.length) || state.running.size) return;
+  const picked = quoteOnly || pageOnly ? [] : state.tabs;
+  if ((!text && !attachments.length) || state.running.size || state.readingTabs) return;
   if (!model && otherModelAnswer()) {
     // Ask first which model should answer; the question is sent after the choice.
-    state.pendingSend = [text, { label, forceContext, quote: quoteOnly ? quote : null }];
+    state.pendingSend = [text, { label, forceContext, quote: quoteOnly ? quote : null, pageOnly }];
     renderModelHint();
     return;
   }
@@ -1324,12 +1424,15 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
 
   let context = null;
   const notes = [];
-  if (forceContext || (!quoteOnly && state.settings.pageContext)) {
+  const reading = {
+    maxChars: state.settings.maxContextChars,
+    language: state.settings.language === 'auto' ? 'en' : state.settings.language,
+  };
+  // Picked tabs replace the open page, unless the button of a selected text asks for its page.
+  const wantsPage = picked.length ? quote?.forceContext : forceContext || (!quoteOnly && state.settings.pageContext);
+  if (wantsPage) {
     try {
-      const ctx = await getPageContext({
-        maxChars: state.settings.maxContextChars,
-        language: state.settings.language === 'auto' ? 'en' : state.settings.language,
-      });
+      const ctx = await getPageContext(reading);
       context = { kind: ctx.kind, title: ctx.title, url: ctx.url, text: ctx.text, selection: ctx.selection };
       if (ctx.note) notes.push(ctx.note);
     } catch (err) {
@@ -1345,7 +1448,28 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
     context.selection = quote.text;
     context.quoted = true;
   }
-  const untrusted = [context?.text, context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
+  let tabs = null;
+  if (picked.length) {
+    const conv = state.conv;
+    state.readingTabs = true;
+    $('tab-chips').classList.add('tab-chips-reading');
+    toast(t('Reading the tabs…'), 60000);
+    try {
+      tabs = await readTabs(picked, reading);
+    } finally {
+      state.readingTabs = false;
+      $('tab-chips').classList.remove('tab-chips-reading');
+      $('toast').classList.add('hidden');
+    }
+    const otherChat = state.conv !== conv; // opened in the meantime
+    if (otherChat || !tabs.pages.length) {
+      if (!otherChat) toast([t('None of the picked tabs could be read.'), ...tabs.notes].join('\n'), 8000);
+      runQueuedSelection();
+      return;
+    }
+    notes.push(...tabs.notes);
+  }
+  const untrusted = [context?.text, ...(tabs?.pages || []).map((p) => p.text), context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
   if (untrusted.some(looksLikeInjection)) {
     notes.push(t('⚠ The page or file contains text that tries to give instructions to AI. Margo passes it to the model as data only, but check the answer carefully.'));
   }
@@ -1356,6 +1480,7 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   }
 
   const userMsg = { id: newId('m'), role: 'user', content: text, label, context, attachments };
+  if (tabs) Object.assign(userMsg, { tabs: tabs.pages, tabsFailed: tabs.failed });
   if (quote?.instruction) userMsg.instruction = quote.instruction; // the button's own, sent with the user's question
   const asstMsg = {
     id: newId('m'),
@@ -1368,13 +1493,15 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   };
 
   if (!state.conv.messages.length) {
-    const base = label ? `${label}${context ? `: ${quoteOnly ? quote.text : context.title}` : ''}` : text;
+    const about = quoteOnly ? quote.text : pagesOf(userMsg).map((p) => p.title).join(', ');
+    const base = label ? `${label}${about ? `: ${about}` : ''}` : text;
     state.conv.title = base.replace(/\s+/g, ' ').slice(0, 80);
   }
   state.conv.messages.push(userMsg, asstMsg);
   if (!quoteOnly) {
     state.attachments = [];
     renderAttachments();
+    if (picked.length) setTabs([]);
     if (!label) setQuote(null);
   }
   appendMessages(userMsg, asstMsg);
@@ -1685,7 +1812,13 @@ async function init() {
   });
   $('btn-model').addEventListener('click', () => openPicker('select'));
 
+  $('btn-tabs').addEventListener('click', () => openTabPicker($('btn-tabs')));
+  $('picker-done').addEventListener('click', closePicker);
   $('btn-context').addEventListener('click', async () => {
+    if (state.tabs.length) {
+      openTabPicker($('btn-context'));
+      return;
+    }
     state.settings = await saveSettings({ pageContext: !state.settings.pageContext });
     renderContextToggle();
   });
@@ -1765,7 +1898,13 @@ async function init() {
     });
   };
   chrome.tabs.onActivated.addListener(onTabChange);
-  chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+  chrome.tabs.onRemoved.addListener((id) => {
+    if (!state.readingTabs && state.tabs.some((x) => x.id === id)) setTabs(state.tabs.filter((x) => x.id !== id));
+  });
+  chrome.tabs.onUpdated.addListener((id, info, tab) => {
+    if ((info.title || info.url) && state.tabs.some((x) => x.id === id)) {
+      setTabs(state.tabs.map((x) => (x.id === id ? { id, title: tab.title || x.title, url: tab.url || x.url } : x)));
+    }
     if (tab.active && (info.title || info.url)) onTabChange();
   });
   chrome.windows?.onFocusChanged?.addListener(onTabChange);
@@ -1777,6 +1916,7 @@ async function init() {
       setLang(state.settings.uiLanguage);
       applyI18n();
       setQuote(state.quote);
+      setTabs(state.tabs);
       renderConversation(false);
       updateSendButton();
     }

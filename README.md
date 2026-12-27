@@ -16,6 +16,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 
 - **Chat in the side panel** with streamed answers, chat history and search in the history.
 - **Page context:** one click lets the answer use the content of the open page. On YouTube, **Summarize video** reads the subtitles.
+- **Several tabs in one question:** tick open tabs, for example three articles or products, and ask about all of them at once. The chosen tabs share the page length limit from the settings.
 - **Your own buttons** with an instruction for the AI, such as *Summary*, *Critique* or *What is it about?*. Each button can have its own model; by default the one selected in the panel answers.
 - **Selected text menu:** select text on a web page and a small menu appears under the cursor: *Explain*, *Ask*, *Summarize* and your own buttons. You can edit the instruction of each one, reorder them or switch them off. The answer appears in the side panel, in your answer language. The menu can be turned off in the settings.
 - **Many providers:** OpenRouter (default), OpenAI, Anthropic, Venice.ai, [Routstr](https://routstr.com/), Ollama (local) and any **OpenAI-compatible API** (LM Studio, LiteLLM, Groq and others). The API address of each provider is shown in the settings.
@@ -77,6 +78,7 @@ src/lib/vault.js           encryption of API keys
 src/lib/guard.js           protection against prompt injection
 src/lib/selection.js       actions of the selected text menu
 src/lib/page-context.js    reading the page and YouTube subtitles
+src/lib/tabs.js            picking and reading several open tabs
 src/lib/markdown.js        safe rendering of answers
 src/lib/storage.js         settings, sync and history
 src/lib/history-folder.js  chat history in a synced folder

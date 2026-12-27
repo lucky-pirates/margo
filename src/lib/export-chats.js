@@ -9,6 +9,7 @@ function userPart(m) {
   if (m.label && m.content && m.content !== m.label) lines.push(m.content);
   const c = m.context;
   if (c?.title || c?.url) lines.push(`${t('Page: {title}', { title: c.title || '' })} ${c.url || ''}`.trim());
+  for (const p of m.tabs || []) lines.push(`${t('Page: {title}', { title: p.title || '' })} ${p.url || ''}`.trim());
   if (c?.selection) lines.push(`${t('Selected text')}:\n\n${quote(c.selection)}`);
   if (m.attachments?.length) lines.push(t('Attachments: {names}', { names: m.attachments.map((a) => a.name).join(', ') }));
   return lines.join('\n\n');

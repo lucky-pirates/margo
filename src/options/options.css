@@ -594,3 +594,7 @@ input.switch:focus-visible {
 .with-note input[type='number'] {
   width: 110px;
 }
+
+#history-unlock {
+  margin-bottom: 12px;
+}

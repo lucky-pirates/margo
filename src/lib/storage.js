@@ -335,11 +335,14 @@ export async function deleteAllConversations() {
   await markDeletedInFolder((conversations || []).map((c) => c.id)).catch(() => {});
 }
 
-/** Merges the history with the history folder, if one is set and allowed. Returns true when it ran. */
+/**
+ * Merges the history with the history folder. Returns { synced, locked, unreadable }: `locked` says why an
+ * encrypted folder could not be opened, `unreadable` counts its files that could not be decrypted.
+ */
 export async function syncHistory() {
   const { conversations } = await chrome.storage.local.get('conversations');
-  const merged = await syncWithFolder(conversations || []);
-  if (!merged) return false;
+  const { list: merged, locked = null, unreadable = 0 } = (await syncWithFolder(conversations || [])) || {};
+  if (!merged) return { synced: false, locked, unreadable };
   // Reading the folder takes a while: keep chats saved, and leave out chats deleted, in the meantime.
   const before = new Map((conversations || []).map((c) => [c.id, c.updated]));
   const now = new Map(((await chrome.storage.local.get('conversations')).conversations || []).map((c) => [c.id, c]));
@@ -351,5 +354,5 @@ export async function syncHistory() {
     else if (c.updated > result[i].updated) result[i] = c;
   }
   await chrome.storage.local.set({ conversations: result });
-  return true;
+  return { synced: true, locked, unreadable };
 }

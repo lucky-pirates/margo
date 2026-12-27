@@ -204,6 +204,43 @@ const SK = {
   Export: 'Exportovať',
   Import: 'Importovať',
   'Chat history': 'História chatov',
+  'Encrypt the history in the folder': 'Šifrovať históriu v priečinku',
+  'Uses the same password as your API keys. On another computer pick the same folder and enter the password once. Install Margo 1.1.0 or newer on all your computers: older versions cannot read the encrypted chats and keep saving theirs unencrypted. OneDrive or Dropbox may keep earlier unencrypted versions of the files in its recycle bin and version history. File names, sizes and times stay visible. The history kept in this browser is not encrypted.':
+    'Používa to isté heslo ako API kľúče. Na inom počítači vyber ten istý priečinok a raz zadaj heslo. Na všetky počítače nainštaluj Margo 1.1.0 alebo novšie: staršie verzie zašifrované chaty neprečítajú a svoje ukladajú ďalej nezašifrované. OneDrive či Dropbox môže mať staršie nezašifrované verzie súborov v koši a v histórii verzií. Názvy, veľkosti a časy súborov ostávajú viditeľné. História uložená v tomto prehliadači šifrovaná nie je.',
+  '🔒 The history in the folder is encrypted. Set a password in AI and models first, best the same one as on your other computer.':
+    '🔒 História v priečinku je zašifrovaná. Najprv nastav heslo v časti AI a modely, najlepšie to isté ako na druhom počítači.',
+  '🔒 The history in the folder is encrypted with another password. Enter the password of the computer where you turned the encryption on or last changed it.':
+    '🔒 História v priečinku je zašifrovaná iným heslom. Zadaj heslo z počítača, na ktorom si zapol šifrovanie alebo naposledy menil heslo.',
+  '🔒 The history in the folder is encrypted. It syncs only while the API keys are unlocked.':
+    '🔒 História v priečinku je zašifrovaná. Synchronizuje sa, len keď sú API kľúče odomknuté.',
+  '🔒 Chats in the folder are encrypted. If you forget the password, nobody can open the files.':
+    '🔒 Chaty v priečinku sú zašifrované. Ak zabudneš heslo, súbory už nikto neotvorí.',
+  'Chats in the folder are not encrypted, including the page content you shared with the AI. To encrypt them, set a password in AI and models first.':
+    'Chaty v priečinku nie sú šifrované, vrátane obsahu stránok, ktorý si zdieľal s AI. Ak ich chceš šifrovať, najprv nastav heslo v časti AI a modely.',
+  '⚠ Files in the folder that could not be read or converted: {n}. They were left as they are.':
+    '⚠ Súbory v priečinku, ktoré sa nedali prečítať alebo previesť: {n}. Ostali tak, ako sú.',
+  'Encrypting the history… Keep this page open.': 'Šifrujem históriu… Nechaj túto stránku otvorenú.',
+  'Decrypting the history… Keep this page open.': 'Dešifrujem históriu… Nechaj túto stránku otvorenú.',
+  'The history in the folder is encrypted ✓': 'História v priečinku je zašifrovaná ✓',
+  'The history in the folder is no longer encrypted.': 'História v priečinku už nie je šifrovaná.',
+  'Encrypt all chats in the folder with the password of your API keys?\n\nIf you forget the password, nobody can open the files. Only the history kept in the browser stays.':
+    'Zašifrovať všetky chaty v priečinku heslom k API kľúčom?\n\nAk heslo zabudneš, súbory už nikto neotvorí. Ostane len história uložená v prehliadači.',
+  'Decrypt all chats in the folder? Anyone with access to the folder will be able to read them.':
+    'Dešifrovať všetky chaty v priečinku? Prečíta si ich každý, kto má k priečinku prístup.',
+  'Start again with the password of this computer?\n\nChats from this browser are encrypted again. Chats that are only in the folder stay unreadable, unless another computer that can still open them syncs again.':
+    'Začať odznova s heslom tohto počítača?\n\nChaty z tohto prehliadača sa zašifrujú nanovo. Chaty, ktoré sú len v priečinku, ostanú nečitateľné, ak ich znova nezosynchronizuje iný počítač, ktorý ich ešte vie otvoriť.',
+  'I forgot the password': 'Zabudol som heslo',
+  'Export chats to a readable file': 'Export chatov do čitateľného súboru',
+  'Export chats': 'Exportovať chaty',
+  You: 'Ty',
+  'Page: {title}': 'Stránka: {title}',
+  'Attachments: {names}': 'Prílohy: {names}',
+  'The file margo-key.json in the history folder cannot be read. Wait until the folder is synced and try again.':
+    'Súbor margo-key.json v priečinku histórie sa nedá prečítať. Počkaj, kým sa priečinok zosynchronizuje, a skús to znova.',
+  'The key could not be saved to the folder.': 'Kľúč sa nepodarilo uložiť do priečinka.',
+  'Margo has no access to the history folder.': 'Margo nemá prístup k priečinku histórie.',
+  'Unlock the history first.': 'Najprv odomkni históriu.',
+  '🔒 Unlock to sync with the history folder': '🔒 Odomknúť a synchronizovať s priečinkom histórie',
   'Chats in the folder are not encrypted, including the page content you shared with the AI.':
     'Chaty v priečinku nie sú šifrované, vrátane obsahu stránok, ktorý si poslal AI.',
   'made by': 'vytvoril',

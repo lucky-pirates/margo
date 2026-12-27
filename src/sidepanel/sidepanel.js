@@ -9,7 +9,7 @@ import {
   deleteConversation,
   syncHistory,
 } from '../lib/storage.js';
-import { getFolder, folderAccess } from '../lib/history-folder.js';
+import { getFolder, folderAccess, folderEncryption } from '../lib/history-folder.js';
 import { getKeys, lock, unlock, unlockWithPasskey, vaultStatus } from '../lib/vault.js';
 import {
   PROVIDERS,
@@ -382,13 +382,18 @@ async function doPasskeyUnlock() {
 }
 
 async function doUnlock() {
-  const ok = await unlock($('unlock-password').value);
+  const password = $('unlock-password').value;
+  const ok = await unlock(password);
   if (!ok) {
     $('unlock-password').value = '';
     $('unlock-password').placeholder = t('Wrong password');
     return;
   }
   $('unlock-password').value = '';
+  // The history folder may have been encrypted on another computer with the same password.
+  folderEncryption(password)
+    .then(syncHistoryFolder)
+    .catch(() => {});
   await refreshLockState();
   $('input').focus();
 }
@@ -1524,7 +1529,16 @@ async function syncHistoryFolder() {
   const folder = await getFolder();
   const access = folder ? await folderAccess(folder) : 'denied';
   $('history-folder-allow').classList.toggle('hidden', access !== 'prompt');
-  if (access !== 'granted' || !(await syncHistory().catch(() => false))) return;
+  let result = null;
+  if (access === 'granted') {
+    result = await syncHistory().catch((err) => {
+      console.warn('Margo: the history folder was not synced', err);
+      return null;
+    });
+  }
+  state.folderLocked = result?.locked || null;
+  $('history-folder-unlock').classList.toggle('hidden', !state.folderLocked);
+  if (!result?.synced) return;
   await refreshOpenConversation();
   if (!$('history').classList.contains('hidden')) await renderHistory();
 }
@@ -1668,6 +1682,17 @@ async function init() {
     await folderAccess(await getFolder(), true);
     await syncHistoryFolder();
   });
+  $('history-folder-unlock').addEventListener('click', async () => {
+    // Only the vault can be unlocked here; the password of the folder is entered in the settings.
+    if (state.folderLocked !== 'locked') {
+      chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#history') });
+      return;
+    }
+    $('history').classList.add('hidden');
+    state.lockedByHand = true;
+    await refreshLockState();
+    $('unlock-password').focus();
+  });
   let searchTimer = 0;
   $('history-search').addEventListener('input', () => {
     clearTimeout(searchTimer);
@@ -1778,7 +1803,10 @@ async function init() {
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.vault) refreshLockState();
-    if (area === 'session' && changes.vaultKey) refreshLockState().then((ok) => ok && runQueuedSelection());
+    if (area === 'session' && changes.vaultKey) {
+      refreshLockState().then((ok) => ok && runQueuedSelection());
+      if (changes.vaultKey.newValue && state.folderLocked) syncHistoryFolder();
+    }
   });
 
   // Warm the model cache so the pill can show names and prices.

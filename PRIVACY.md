@@ -1,6 +1,6 @@
 # Margo – Privacy policy
 
-Last updated: 15 December 2026
+Last updated: 27 December 2026
 
 Margo is an open-source browser extension made by [lucky-pirates](https://lucky-pirates.com). Its source code is public at https://github.com/lucky-pirates/margo.
 
@@ -14,6 +14,7 @@ Margo has no servers of its own, no accounts and no analytics. The author receiv
 | --- | --- | --- |
 | Your questions, attached images, PDFs and text files | When you send a message | The AI provider you selected (e.g. OpenRouter, OpenAI, Anthropic, Venice.ai, Routstr, a local Ollama server or an API address you entered) |
 | Text of the open web page or YouTube subtitles | Only when the page context ("This page" / "This video") is on, or when you click a panel button that uses it | The same AI provider, together with your question |
+| Text you select on a web page, and for *Explain* and *Ask* a short part of the page around it | Only when you click an action in the menu under the selected text | The same AI provider |
 | Recorded voice | Only while you dictate and only if you chose an AI provider for dictation (by default the browser's own speech recognition is used) | That provider (OpenAI or the custom API you entered) |
 | Text to be read aloud | Only if you chose Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
 | API keys | When you save them | Stored encrypted in your browser. Each key is sent only to its own provider. |
@@ -33,7 +34,7 @@ You can delete the history and the keys at any time in the settings, or by remov
 
 - No analytics, tracking, advertising or telemetry.
 - No selling or sharing of data, and no use of data for purposes unrelated to the features you use.
-- No reading of pages in the background: a page is read only when you ask with the page context turned on.
+- No reading of pages in the background: a page is read only when you ask with the page context turned on, or click an action in the menu under selected text. To show that menu, a small script runs in web pages and notices when you select text; it sends nothing anywhere until you click. The menu can be turned off in the settings.
 
 ## Contact
 

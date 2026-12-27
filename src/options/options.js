@@ -599,6 +599,11 @@ function initButtons() {
   });
 }
 
+function initSelectionMenu() {
+  $('selection-menu').checked = settings.selectionMenu !== false;
+  $('selection-menu').addEventListener('change', (e) => saveSoon({ selectionMenu: e.target.checked }));
+}
+
 // ---------------------------------------------------------------- vault
 
 async function renderVault() {
@@ -1038,6 +1043,7 @@ async function init() {
   initLook();
   initTts();
   initButtons();
+  initSelectionMenu();
   initVault();
   initHistory();
   await renderVault();

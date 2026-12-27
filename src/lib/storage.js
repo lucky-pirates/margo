@@ -114,6 +114,7 @@ export const DEFAULT_SETTINGS = {
   fontSize: 14,
   youtubeButton: true,
   youtubePrompt: null, // null = default for the interface language
+  selectionMenu: true, // the small menu under text selected on a web page
   maxContextChars: 100000,
   syncSettings: true,
   providers: {

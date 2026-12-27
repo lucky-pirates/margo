@@ -134,6 +134,26 @@ const SK = {
   'Edit the model list…': 'Upraviť zoznam modelov…',
   'Compare with:': 'Porovnať s:',
 
+
+  // ---- selection menu
+  Explain: 'Vysvetliť',
+  Translate: 'Preložiť',
+  Ask: 'Opýtať sa',
+  Summarize: 'Zhrnúť',
+  'Explain the selected text. If it is a word or a short phrase, say what it means in this context. If it is a longer passage, explain it simply and briefly.':
+    'Vysvetli označený text. Ak je to slovo alebo krátke spojenie, povedz, čo znamená v tejto súvislosti. Ak je to dlhšia pasáž, vysvetli ju jednoducho a stručne.',
+  'Translate the selected text into this language: {language}. Write only the translation. If the text already is in that language, just say so in one short sentence.':
+    'Prelož označený text do tohto jazyka: {language}. Napíš iba preklad. Ak už text v tomto jazyku je, len to povedz jednou krátkou vetou.',
+  'Summarize the selected text in a few sentences.': 'Zhrň označený text do niekoľkých viet.',
+  'Ask about the selected text…': 'Opýtaj sa na označený text…',
+  'Open the Margo panel with its icon in the toolbar; the answer will be there.':
+    'Otvor panel Margo ikonou na lište prehliadača, odpoveď bude v ňom.',
+  'Selected text': 'Označený text',
+  'Show a small menu under the cursor after selecting text on a web page':
+    'Po označení textu na webovej stránke zobraziť pod kurzorom malé menu',
+  'The menu offers Explain, Translate, Ask and Summarize. The answer appears in the panel, in the answer language. The selected text is sent to the AI only after you choose an action.':
+    'Menu ponúka Vysvetliť, Preložiť, Opýtať sa a Zhrnúť. Odpoveď sa zobrazí v paneli, v jazyku odpovedí. Označený text sa pošle AI až po výbere akcie.',
+
   // ---- library messages
   'Unknown provider: {provider}': 'Neznámy poskytovateľ: {provider}',
   'Custom API': 'Vlastné API',
@@ -349,7 +369,7 @@ let lang = 'en';
 
 export function setLang(code) {
   lang = code === 'sk' ? 'sk' : 'en';
-  document.documentElement.lang = lang;
+  if (globalThis.document) document.documentElement.lang = lang; // the service worker has no document
 }
 
 export function getLang() {

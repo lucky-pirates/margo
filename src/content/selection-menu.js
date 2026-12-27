@@ -10,13 +10,6 @@
   const MAX_TEXT = 100000;
   const AROUND = 700; // characters of surrounding text on each side
 
-  const ICONS = {
-    'sel-explain': ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8', 'M12 16.8v.1'],
-    'sel-ask': ['M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.5A7.5 7.5 0 1 1 20 11.5Z'],
-    more: ['m6 9 6 6 6-6'],
-    'sel-summarize': ['M4 6h16', 'M4 11h16', 'M4 16h9'],
-  };
-
   const CSS = `
     :host { all: initial; position: fixed; z-index: 2147483647; left: 0; top: 0; }
     .menu {
@@ -26,12 +19,11 @@
       box-shadow: 0 4px 16px rgb(20 28 42 / 18%);
     }
     button {
-      all: unset; display: flex; align-items: center; gap: 5px; box-sizing: border-box;
+      all: unset; display: flex; align-items: center; box-sizing: border-box;
       padding: 5px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap;
       transition: background-color .15s ease-out;
     }
     button:hover, button:focus-visible { background: #f29d12; color: #1f2a3c; }
-    svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
     .wrap { position: relative; }
     button span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
     .sub {
@@ -100,19 +92,6 @@
     return text.slice(Math.max(0, at - AROUND), at + selected.length + AROUND).trim();
   }
 
-  function icon(name) {
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    for (const d of ICONS[name] || []) {
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('d', d);
-      svg.append(path);
-    }
-    return svg;
-  }
-
   /** Below the cursor; above it only when there is no room below. */
   function place(menu, x, y) {
     const { width, height } = menu.getBoundingClientRect();
@@ -123,13 +102,12 @@
     host.style.top = `${top}px`;
   }
 
-  function menuButton(label, iconName, onclick) {
+  function menuButton(label, onclick) {
     const b = document.createElement('button');
     b.setAttribute('role', 'menuitem');
     b.tabIndex = 0;
     const text = document.createElement('span');
     text.textContent = label;
-    if (ICONS[iconName]) b.append(icon(iconName));
     b.append(text);
     b.addEventListener('click', (e) => {
       if (e.isTrusted) onclick(); // the page itself cannot press the buttons
@@ -146,12 +124,12 @@
     sub.className = 'menu sub';
     sub.setAttribute('role', 'menu');
     for (const { action, label } of rest) {
-      const b = menuButton(label, null, () => act(action));
+      const b = menuButton(label, () => act(action));
       b.className = 'item';
       b.title = label;
       sub.append(b);
     }
-    const editButton = menuButton(edit, null, () => {
+    const editButton = menuButton(edit, () => {
       if (orphaned()) return;
       chrome.runtime.sendMessage({ type: 'selection-edit' }).catch(() => {});
       hide();
@@ -181,8 +159,8 @@
       wrap.querySelector('.sub')?.remove();
       run(action, menu, x, y);
     };
-    for (const { action, label } of content.items) menu.append(menuButton(label, action, () => act(action)));
-    const more = menuButton(content.more, 'more', () => toggleSubmenu(wrap, more, content, act));
+    for (const { action, label } of content.items) menu.append(menuButton(label, () => act(action)));
+    const more = menuButton(content.more, () => toggleSubmenu(wrap, more, content, act));
     more.setAttribute('aria-haspopup', 'menu');
     more.setAttribute('aria-expanded', 'false');
     menu.append(more);

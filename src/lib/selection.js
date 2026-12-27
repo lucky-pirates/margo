@@ -17,10 +17,32 @@ const ACTIONS = {
   summarize: { label: 'Summarize', prompt: 'Summarize the selected text in a few sentences.' },
 };
 
-export const isSelectionAction = (action) => Object.hasOwn(ACTIONS, action);
-export const selectionLabel = (action) => t(ACTIONS[action].label);
-export const selectionPrompt = (action, language) => ACTIONS[action].prompt && t(ACTIONS[action].prompt, { language });
-export const selectionMenuItems = () => Object.keys(ACTIONS).map((action) => ({ action, label: selectionLabel(action) }));
+// The user's own buttons are actions too, named "own:<button id>".
+const OWN = 'own:';
+const usable = (b) => b.visible !== false && b.name?.trim() && b.prompt?.trim();
+
+export const isSelectionAction = (action) => typeof action === 'string' && (Object.hasOwn(ACTIONS, action) || action.startsWith(OWN));
+
+/** What the menu shows: the built-in actions, and the user's own buttons for the submenu. */
+export function selectionMenu(settings) {
+  const own = settings.selectionButtons.filter(usable);
+  return {
+    items: Object.entries(ACTIONS).map(([action, { label }]) => ({ action, label: t(label) })),
+    own: own.map((b) => ({ action: OWN + b.id, label: b.name })),
+    more: t('More'),
+    edit: own.length ? t('Edit my buttons…') : t('＋ Add my own button…'),
+  };
+}
+
+/** {label, prompt, useContext} of an action, or null for a button that no longer exists. */
+export function selectionAction(action, settings, language) {
+  if (action.startsWith(OWN)) {
+    const b = settings.selectionButtons.find((x) => OWN + x.id === action);
+    return b ? { label: b.name, prompt: b.prompt, useContext: b.useContext === true } : null;
+  }
+  const { label, prompt } = ACTIONS[action];
+  return { label: t(label), prompt: prompt && t(prompt, { language }), useContext: false };
+}
 
 // The panel may still be opening when the user clicks, so the request waits for it in session
 // storage, one for each browser window.

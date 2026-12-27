@@ -144,6 +144,16 @@ const SK = {
   'Translate the selected text into this language: {language}. Write only the translation. If the text already is in that language, just say so in one short sentence.':
     'Prelož označený text do tohto jazyka: {language}. Napíš iba preklad. Ak už text v tomto jazyku je, len to povedz jednou krátkou vetou.',
   'Summarize the selected text in a few sentences.': 'Zhrň označený text do niekoľkých viet.',
+  More: 'Viac',
+  'Edit my buttons…': 'Upraviť moje tlačidlá…',
+  '＋ Add my own button…': '＋ Pridať vlastné tlačidlo…',
+  'My buttons in the menu': 'Moje tlačidlá v menu',
+  'You will find them in the menu under “More”. Each one sends its instruction together with the selected text. A button without an instruction is not shown.':
+    'Nájdeš ich v menu pod „Viac“. Každé pošle svoju inštrukciu spolu s označeným textom. Tlačidlo bez inštrukcie sa nezobrazí.',
+  'Show in the menu': 'Zobraziť v menu',
+  'Instruction for the AI, e.g. “Rewrite the selected text in simple words.”':
+    'Inštrukcia pre AI, napr. „Prepíš označený text jednoduchými slovami.“',
+  'Add the content of the whole page, not only the selected text': 'Pridať obsah celej stránky, nielen označený text',
   'Ask about the selected text…': 'Opýtaj sa na označený text…',
   'Open the Margo panel with its icon in the toolbar; the answer will be there.':
     'Otvor panel Margo ikonou na lište prehliadača, odpoveď bude v ňom.',

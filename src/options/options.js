@@ -493,14 +493,31 @@ function initTts() {
 
 // ---------------------------------------------------------------- buttons
 
-function renderButtons(openId = null) {
-  const box = $('buttons');
+/** The two lists of the user's buttons: in the panel, and in the menu under selected text. */
+const BUTTON_LISTS = {
+  buttons: {
+    box: 'buttons',
+    show: 'Show in panel',
+    example: 'Instruction for the AI, e.g. “Make a short summary of the page.”',
+    context: 'Add the content of the open page (even when context is off in the panel)',
+  },
+  selectionButtons: {
+    box: 'selection-buttons',
+    show: 'Show in the menu',
+    example: 'Instruction for the AI, e.g. “Rewrite the selected text in simple words.”',
+    context: 'Add the content of the whole page, not only the selected text',
+  },
+};
+
+function renderButtons(key = 'buttons', openId = null) {
+  const texts = BUTTON_LISTS[key];
+  const box = $(texts.box);
   const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.button));
   if (openId) open.add(openId);
   box.textContent = '';
   // `settings` is replaced by a fresh copy after every save, so the rows keep editing (and saving) this list.
-  const { buttons } = settings;
-  const save = () => saveSoon({ buttons });
+  const buttons = settings[key];
+  const save = () => saveSoon({ [key]: buttons });
   buttons.forEach((b, i) => {
     const row = document.createElement('details');
     row.className = 'btn-row';
@@ -526,8 +543,8 @@ function renderButtons(openId = null) {
     vis.type = 'checkbox';
     vis.className = 'switch';
     vis.setAttribute('role', 'switch');
-    vis.title = t('Show in panel');
-    vis.setAttribute('aria-label', t('Show in panel'));
+    vis.title = t(texts.show);
+    vis.setAttribute('aria-label', t(texts.show));
     vis.checked = b.visible !== false;
     vis.addEventListener('change', () => {
       b.visible = vis.checked;
@@ -536,8 +553,8 @@ function renderButtons(openId = null) {
     const order = document.createElement('span');
     order.className = 'btn-order';
     order.append(
-      mk('↑', t('Move up'), () => move(i, -1), i === 0),
-      mk('↓', t('Move down'), () => move(i, 1), i === buttons.length - 1),
+      mk('↑', t('Move up'), () => move(key, i, -1), i === 0),
+      mk('↓', t('Move down'), () => move(key, i, 1), i === buttons.length - 1),
     );
     summary.append(title, order, vis);
 
@@ -562,7 +579,7 @@ function renderButtons(openId = null) {
     const prompt = document.createElement('textarea');
     prompt.rows = 4;
     prompt.value = b.prompt;
-    prompt.placeholder = t('Instruction for the AI, e.g. “Make a short summary of the page.”');
+    prompt.placeholder = t(texts.example);
     prompt.addEventListener('input', () => {
       b.prompt = prompt.value;
       save();
@@ -577,7 +594,7 @@ function renderButtons(openId = null) {
       b.useContext = cb.checked;
       save();
     });
-    check.append(cb, t('Add the content of the open page (even when context is off in the panel)'));
+    check.append(cb, t(texts.context));
 
     const remove = document.createElement('button');
     remove.className = 'small danger';
@@ -585,7 +602,7 @@ function renderButtons(openId = null) {
     remove.addEventListener('click', () => {
       buttons.splice(i, 1);
       save();
-      renderButtons();
+      renderButtons(key);
     });
     const foot = document.createElement('div');
     foot.className = 'btn-foot';
@@ -599,11 +616,19 @@ function renderButtons(openId = null) {
   });
 }
 
-function move(i, d) {
-  const arr = settings.buttons;
+function move(key, i, d) {
+  const arr = settings[key];
   [arr[i], arr[i + d]] = [arr[i + d], arr[i]];
-  saveSoon({ buttons: arr });
-  renderButtons();
+  saveSoon({ [key]: arr });
+  renderButtons(key);
+}
+
+function addButton(key, useContext) {
+  const added = { id: newId('btn'), name: t('New button'), prompt: '', useContext };
+  settings[key].push(added);
+  saveSoon({ [key]: settings[key] });
+  renderButtons(key, added.id);
+  $(BUTTON_LISTS[key].box).lastElementChild.querySelector('input[type=text]').select();
 }
 
 function initButtons() {
@@ -612,13 +637,7 @@ function initButtons() {
   $('yt-prompt').value = settings.youtubePrompt || '';
   $('yt-prompt').addEventListener('input', (e) => saveSoon({ youtubePrompt: e.target.value }));
   renderButtons();
-  $('add-button').addEventListener('click', () => {
-    const added = { id: newId('btn'), name: t('New button'), prompt: '', useContext: true };
-    settings.buttons.push(added);
-    saveSoon({ buttons: settings.buttons });
-    renderButtons(added.id);
-    $('buttons').lastElementChild.querySelector('input[type=text]').select();
-  });
+  $('add-button').addEventListener('click', () => addButton('buttons', true));
   $('reset-buttons').addEventListener('click', () => {
     settings.buttons = defaultButtons(settings.uiLanguage);
     saveSoon({ buttons: settings.buttons });
@@ -629,6 +648,8 @@ function initButtons() {
 function initSelectionMenu() {
   $('selection-menu').checked = settings.selectionMenu !== false;
   $('selection-menu').addEventListener('change', (e) => saveSoon({ selectionMenu: e.target.checked }));
+  renderButtons('selectionButtons');
+  $('add-selection-button').addEventListener('click', () => addButton('selectionButtons', false));
 }
 
 // ---------------------------------------------------------------- vault

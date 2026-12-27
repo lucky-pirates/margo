@@ -37,7 +37,7 @@ import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
-import { onSelectionRequest, selectionLabel, selectionPrompt } from '../lib/selection.js';
+import { onSelectionRequest, selectionAction } from '../lib/selection.js';
 import { $, today, downloadText } from '../ui/dom.js';
 
 
@@ -478,7 +478,8 @@ async function runSelection(request) {
   }
   const { language, uiLanguage } = state.settings;
   const target = languageName(language === 'auto' ? uiLanguage : language, locale());
-  await send(selectionPrompt(action, target), { label: selectionLabel(action), quote });
+  const chosen = selectionAction(action, state.settings, target);
+  if (chosen) await send(chosen.prompt, { label: chosen.label, forceContext: chosen.useContext, quote });
 }
 
 function runQueuedSelection() {
@@ -1274,7 +1275,7 @@ async function runResponse(msg, r, index) {
 
 /**
  * `quote` is the text selected on a page for a selection menu action. Such an action sends only that
- * text: not the whole page, and not the files or the quote prepared for the next question.
+ * text: the whole page only with `forceContext`, and never the files or the quote prepared for the next question.
  */
 async function send(text, { label = null, forceContext = false, quote = null } = {}) {
   text = text.trim();
@@ -1297,7 +1298,7 @@ async function send(text, { label = null, forceContext = false, quote = null } =
 
   let context = null;
   const notes = [];
-  if (!quoteOnly && (state.settings.pageContext || forceContext)) {
+  if (forceContext || (!quoteOnly && state.settings.pageContext)) {
     try {
       const ctx = await getPageContext({
         maxChars: state.settings.maxContextChars,

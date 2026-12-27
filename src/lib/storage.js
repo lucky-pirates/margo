@@ -115,6 +115,7 @@ export const DEFAULT_SETTINGS = {
   youtubeButton: true,
   youtubePrompt: null, // null = default for the interface language
   selectionMenu: true, // the small menu under text selected on a web page
+  selectionButtons: [], // the user's own buttons in that menu: {id, name, prompt, useContext, visible}
   maxContextChars: 100000,
   syncSettings: true,
   providers: {
@@ -133,6 +134,7 @@ export async function getSettings() {
   if (!Array.isArray(merged.favoriteModels) || merged.favoriteModels.length === 0) {
     merged.favoriteModels = structuredClone(merged.selectedModels);
   }
+  if (!Array.isArray(merged.selectionButtons)) merged.selectionButtons = [];
   if (!Array.isArray(merged.buttons)) merged.buttons = defaultButtons(merged.uiLanguage);
   if (!merged.youtubePrompt) merged.youtubePrompt = defaultYoutubePrompt(merged.uiLanguage);
   return localizeBuiltins(merged);

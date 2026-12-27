@@ -264,9 +264,34 @@ export async function loadModelInfo() {
   return info;
 }
 
+/** Parts of a model id without vendor, date and variant, so "x/claude-4.5-opus-20251101" equals "claude-opus-4-5". */
+const idParts = (id) =>
+  String(id)
+    .toLowerCase()
+    .replace(/^.*\//, '')
+    .replace(/:.*$/, '')
+    .replace(/[-@]\d{4}-?\d{2}-?\d{2}$/, '')
+    .split(/[^a-z0-9]+/)
+    .sort()
+    .join(' ');
+
+/** True when two ids name the same model, only written differently (Ollama's ":tag" does tell models apart). */
+export function sameModel(provider, a, b) {
+  if (a === b) return true;
+  if (provider === 'ollama') return `${a}:latest` === b || a === `${b}:latest`;
+  return idParts(a) === idParts(b);
+}
+
+/** Catalog entry of a model, also when the provider reports it under a dated or differently written id. */
+export function findModel(info, provider, id) {
+  const exact = info[modelKey(provider, id)];
+  if (exact || provider === 'ollama') return exact;
+  return Object.entries(info).find(([key, m]) => key.startsWith(`${provider}|`) && sameModel(provider, m.id, id))?.[1];
+}
+
 /** Short model name; OpenRouter's "Vendor: Model" prefix is noise in small spaces. */
 export function modelName(info, provider, id) {
-  const name = info[modelKey(provider, id)]?.name || id;
+  const name = findModel(info, provider, id)?.name || id;
   return provider === 'openrouter' ? name.replace(/^[^:]{1,30}:\s*/, '') : name;
 }
 
@@ -456,7 +481,8 @@ function emitAnnotations(list, onSource) {
  * messages: neutral messages (see above).
  * reasoning: true to ask the model to think first (where supported).
  * onDelta(textChunk), onReasoning(textChunk).
- * Returns {usage: {input, output}}.
+ * Fills and returns {usage: {input, output, model, cost, finish}}. The caller may pass its own `usage`
+ * object to know the model that answered even when the answer is stopped.
  */
 /** Added to the system prompt when OpenRouter's web search tool is sent. */
 const WEB_SEARCH_NOTE =
@@ -476,6 +502,7 @@ export async function streamChat({
   onDelta,
   onReasoning = () => {},
   onSource = () => {},
+  usage = { input: 0, output: 0 },
 }) {
   const info = PROVIDERS[provider];
   if (!info) throw new Error(t('Unknown provider: {provider}', { provider }));
@@ -483,7 +510,6 @@ export async function streamChat({
     throw new Error(t('Missing API key for {name}. Enter it in the settings.', { name: info.name }));
   }
   const base = baseUrlFor(provider, settings);
-  const usage = { input: 0, output: 0 };
 
   if (info.kind === 'anthropic') {
     const body = { model, max_tokens: 16000, stream: true, messages: messages.map(toAnthropic) };
@@ -533,7 +559,10 @@ export async function streamChat({
     }
     await ensureOk(res, provider);
     for await (const ev of sseEvents(res)) {
-      if (ev.type === 'message_start') usage.input = ev.message?.usage?.input_tokens || 0;
+      if (ev.type === 'message_start') {
+        usage.input = ev.message?.usage?.input_tokens || 0;
+        usage.model = ev.message?.model;
+      }
       else if (ev.type === 'content_block_delta') {
         if (ev.delta?.type === 'text_delta') onDelta(ev.delta.text);
         else if (ev.delta?.type === 'thinking_delta' && ev.delta.thinking && reasoning) onReasoning(ev.delta.thinking);

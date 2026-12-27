@@ -14,7 +14,7 @@ Margo has no servers of its own, no accounts and no analytics. The author receiv
 | --- | --- | --- |
 | Your questions, attached images, PDFs and text files | When you send a message | The AI provider you selected (e.g. OpenRouter, OpenAI, Anthropic, Venice.ai, Routstr, a local Ollama server or an API address you entered) |
 | Text of the open web page or YouTube subtitles | Only when the page context ("This page" / "This video") is on, or when you click a panel button that uses it | The same AI provider, together with your question |
-| Text you select on a web page, and for *Explain* and *Ask* a short part of the page around it | Only when you click an action in the menu under the selected text | The same AI provider |
+| Text you select on a web page and a short part of the page around it | Only when you click an action in the menu under the selected text (a button can also add the whole page, if you turn that on) | The same AI provider |
 | Recorded voice | Only while you dictate and only if you chose an AI provider for dictation (by default the browser's own speech recognition is used) | That provider (OpenAI or the custom API you entered) |
 | Text to be read aloud | Only if you chose Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
 | API keys | When you save them | Stored encrypted in your browser. Each key is sent only to its own provider. |

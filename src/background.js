@@ -3,7 +3,7 @@
 import { syncNow, pullSync, getSettings } from './lib/storage.js';
 import { syncVault, pullVault } from './lib/vault.js';
 import { t, setLang } from './lib/i18n.js';
-import { isSelectionAction, selectionMenuItems, putSelectionRequest } from './lib/selection.js';
+import { selectionMenu, putSelectionRequest } from './lib/selection.js';
 
 // Web pages run Margo's selection menu script. Keep settings, history and keys out of its reach.
 for (const area of [chrome.storage.local, chrome.storage.sync]) {
@@ -51,39 +51,62 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 async function menuItems() {
   const settings = await getSettings();
-  if (settings.selectionMenu === false) return [];
   setLang(settings.uiLanguage);
-  return selectionMenuItems();
+  return selectionMenu(settings);
+}
+
+// The browser gives the keyboard to the panel when it opens it, but nothing can move the keyboard into
+// a panel that is already open. After "Ask", the panel says here whether the user can type in it;
+// when not, the question is written in a field on the page instead.
+const focusReports = new Map(); // window id -> resolve
+
+function panelFocus(windowId) {
+  return new Promise((resolve) => {
+    focusReports.set(windowId, resolve);
+    setTimeout(resolve, 2000, true);
+  });
 }
 
 async function handOver(message, tab, opening) {
+  const settings = await getSettings();
+  const asks = !message.question && settings.selectionActions.some((b) => b.id === message.action && b.ask);
+  const focused = asks && panelFocus(tab.windowId);
   await putSelectionRequest(tab.windowId, {
     action: message.action,
     text: message.text,
     around: String(message.around || ''),
+    question: String(message.question || ''),
     title: tab.title || '',
     url: tab.url || '',
   });
   try {
     await opening;
-    return {};
+    if (!asks || (await focused)) return {};
+    setLang(settings.uiLanguage);
+    return { ask: t('Ask about the selected text…'), send: t('Send (Enter)') };
   } catch (err) {
     console.warn('Margo: the panel did not open', err);
-    setLang((await getSettings()).uiLanguage);
+    setLang(settings.uiLanguage);
     return { note: t('Open the Margo panel with its icon in the toolbar; the answer will be there.') };
   }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || !sender.tab) return false;
+  if (sender.id !== chrome.runtime.id) return false;
+  if (message?.type === 'panel-focus') focusReports.get(message.windowId)?.(message.focused);
+  if (!sender.tab) return false;
   if (message?.type === 'selection-menu') {
     menuItems().then(reply, (err) => {
       console.warn('Margo: selection menu failed', err);
-      reply([]);
+      reply(null);
     });
     return true;
   }
-  if (message?.type === 'selection-action' && isSelectionAction(message.action) && typeof message.text === 'string') {
+  if (message?.type === 'selection-edit') {
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#selected-text'), windowId: sender.tab.windowId });
+    return false;
+  }
+  if (message?.type === 'selection-action' && typeof message.action === 'string' && typeof message.text === 'string') {
     // The browser opens the panel only right after a click, so this must come before anything asynchronous.
     const opening = chrome.sidePanel.open({ windowId: sender.tab.windowId });
     handOver(message, sender.tab, opening).then(reply, () => reply({}));

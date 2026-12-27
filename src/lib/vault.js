@@ -12,10 +12,10 @@ const PBKDF2_ITERATIONS = 600000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+export const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-async function deriveKey(password, salt) {
+export async function deriveKey(password, salt) {
   const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
     'deriveKey',
   ]);
@@ -28,17 +28,17 @@ async function deriveKey(password, salt) {
   );
 }
 
-async function importRaw(raw) {
+export async function importRaw(raw) {
   return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
 }
 
-async function encryptJson(key, obj) {
+export async function encryptJson(key, obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj)));
   return { iv: b64(iv), data: b64(data) };
 }
 
-async function decryptJson(key, box) {
+export async function decryptJson(key, box) {
   const plain = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: unb64(box.iv) },
     key,
@@ -94,6 +94,7 @@ export async function setupVault(password) {
   } catch {
     keys = {};
   }
+  const historyKeys = await getHistoryKeys().catch(() => null);
   let key;
   let vault;
   if (password) {
@@ -111,6 +112,7 @@ export async function setupVault(password) {
     await chrome.storage.session.remove('vaultKey');
   }
   vault.box = await encryptJson(key, keys);
+  if (password && historyKeys && Object.keys(historyKeys).length) vault.historyKeys = await encryptJson(key, historyKeys);
   await writeVault(vault);
 }
 
@@ -185,6 +187,33 @@ export async function saveKeys(keys) {
   await writeVault(vault);
 }
 
+// ---------- Keys of the encrypted history folder (see history-crypto.js) ----------
+// Kept next to the API keys, encrypted with the same key, so unlocking the vault opens the history too.
+
+/** {key id: raw key in base64}, or null when there is no password or the vault is locked. */
+export async function getHistoryKeys() {
+  const vault = await getVault();
+  if (vault?.mode !== 'password') return null;
+  const key = await getSessionKey();
+  if (!key) return null;
+  return vault.historyKeys ? decryptJson(key, vault.historyKeys) : {};
+}
+
+export async function saveHistoryKeys(historyKeys) {
+  const vault = await getVault();
+  const key = vault?.mode === 'password' ? await getSessionKey() : null;
+  if (!key) throw new Error(t('The key vault is locked.'));
+  vault.historyKeys = await encryptJson(key, historyKeys);
+  await writeVault(vault);
+}
+
+/** The key made from the user's password and the salt it was made with, or null when not available. */
+export async function passwordKey() {
+  const vault = await getVault();
+  const key = vault?.mode === 'password' ? await getSessionKey() : null;
+  return key ? { key, salt: vault.salt } : null;
+}
+
 export async function resetVault() {
   await chrome.storage.local.remove('vault');
   await chrome.storage.session.remove('vaultKey');
@@ -192,7 +221,7 @@ export async function resetVault() {
 }
 
 // ---------- Sync between computers ----------
-// Only a password-protected vault is synced: salt + encrypted box. The password, the unlocked
+// Only a password-protected vault is synced: salt + encrypted boxes (API keys, history folder keys). The password, the unlocked
 // key and a remembered key never leave this computer.
 
 async function syncEnabled() {
@@ -213,7 +242,8 @@ async function pushVault(vault) {
     await chrome.storage.sync.remove('vault_sync');
     return;
   }
-  await chrome.storage.sync.set({ vault_sync: { salt: vault.salt, box: vault.box, updatedAt: vault.updatedAt } });
+  const { salt, box, updatedAt, historyKeys } = vault;
+  await chrome.storage.sync.set({ vault_sync: { salt, box, updatedAt, ...(historyKeys && { historyKeys }) } });
 }
 
 /** Takes the synced vault when it is newer. A vault without a password on this computer is never replaced. */
@@ -228,6 +258,9 @@ export async function pullVault() {
   if (local && local.salt === remote.salt && local.rememberedKey) next.rememberedKey = local.rememberedKey;
   // Same password = same key, so the Windows Hello / Touch ID unlock of this computer still works.
   if (local && local.salt === remote.salt && local.passkey) next.passkey = local.passkey;
+  // A computer with an older version of Margo syncs the vault without the history keys.
+  const historyKeys = remote.historyKeys || (local?.salt === remote.salt && local.historyKeys);
+  if (historyKeys) next.historyKeys = historyKeys;
   if (!local || local.salt !== remote.salt) await chrome.storage.session.remove('vaultKey');
   await chrome.storage.local.set({ vault: next });
   return true;

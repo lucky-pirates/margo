@@ -66,7 +66,6 @@ function saveSoon(patch) {
     if (toSave.providers) {
       configureProviders(settings);
       renderModelTabs();
-      renderNav();
     }
   }, 400);
 }
@@ -166,19 +165,10 @@ function toggleFav(provider, model) {
 }
 
 function renderModelTabs() {
-  const tabs = $('model-tabs');
-  tabs.textContent = '';
-  for (const p of PROVIDER_ORDER) {
-    const b = document.createElement('button');
-    b.textContent = PROVIDERS[p].name;
-    if (p === mstate.provider) b.className = 'active';
-    b.addEventListener('click', () => {
-      mstate.provider = p;
-      renderModelTabs();
-      loadModelList(false);
-    });
-    tabs.append(b);
-  }
+  const sel = $('model-provider');
+  sel.textContent = '';
+  for (const p of PROVIDER_ORDER) sel.append(new Option(PROVIDERS[p].name, p));
+  sel.value = mstate.provider;
 }
 
 async function loadModelList(force) {
@@ -191,7 +181,7 @@ async function loadModelList(force) {
     const keys = await getKeys();
     const apiKey = keys?.[provider];
     if (!apiKey && (provider === 'openai' || provider === 'anthropic')) {
-      throw new Error(t('To load {name} models, first save the API key (below) and unlock the keys.', { name: PROVIDERS[provider].name }));
+      throw new Error(t('To load {name} models, first save its API key and unlock the keys.', { name: PROVIDERS[provider].name }));
     }
     const models = await listModels(provider, apiKey, settings, force);
     if (provider !== mstate.provider) return;
@@ -242,6 +232,10 @@ async function initModels() {
   await loadInfo();
   renderFavs();
   renderModelTabs();
+  $('model-provider').addEventListener('change', (e) => {
+    mstate.provider = e.target.value;
+    loadModelList(false);
+  });
   $('model-search').addEventListener('input', renderModelList);
   $('model-sort').addEventListener('change', renderModelList);
   $('model-refresh').addEventListener('click', () => loadModelList(true));
@@ -499,75 +493,108 @@ function initTts() {
 
 // ---------------------------------------------------------------- buttons
 
-function renderButtons() {
+function renderButtons(openId = null) {
   const box = $('buttons');
+  const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.button));
+  if (openId) open.add(openId);
   box.textContent = '';
-  settings.buttons.forEach((b, i) => {
-    const row = document.createElement('div');
+  // `settings` is replaced by a fresh copy after every save, so the rows keep editing (and saving) this list.
+  const { buttons } = settings;
+  const save = () => saveSoon({ buttons });
+  buttons.forEach((b, i) => {
+    const row = document.createElement('details');
     row.className = 'btn-row';
+    row.dataset.button = b.id;
+    row.open = open.has(b.id);
 
+    // Closed row: name, order arrows and the switch for showing the button in the panel.
+    const summary = document.createElement('summary');
+    const title = document.createElement('strong');
+    title.textContent = b.name || t('Button name');
+    const mk = (label, text, fn, disabled = false) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon';
+      btn.textContent = label;
+      btn.title = text;
+      btn.setAttribute('aria-label', text);
+      btn.disabled = disabled;
+      btn.addEventListener('click', fn);
+      return btn;
+    };
+    const vis = document.createElement('input');
+    vis.type = 'checkbox';
+    vis.className = 'switch';
+    vis.setAttribute('role', 'switch');
+    vis.title = t('Show in panel');
+    vis.setAttribute('aria-label', t('Show in panel'));
+    vis.checked = b.visible !== false;
+    vis.addEventListener('change', () => {
+      b.visible = vis.checked;
+      save();
+    });
+    const order = document.createElement('span');
+    order.className = 'btn-order';
+    order.append(
+      mk('↑', t('Move up'), () => move(i, -1), i === 0),
+      mk('↓', t('Move down'), () => move(i, 1), i === buttons.length - 1),
+    );
+    summary.append(title, order, vis);
+
+    // Open row: name, instruction and the rest.
+    const field = (label, input) => {
+      const l = document.createElement('label');
+      l.className = 'field stack';
+      const span = document.createElement('span');
+      span.textContent = label;
+      l.append(span, input);
+      return l;
+    };
     const name = document.createElement('input');
     name.type = 'text';
     name.value = b.name;
-    name.placeholder = t('Button name');
     name.addEventListener('input', () => {
       b.name = name.value;
-      saveSoon({ buttons: settings.buttons });
+      title.textContent = b.name || t('Button name');
+      save();
     });
 
     const prompt = document.createElement('textarea');
-    prompt.rows = 2;
+    prompt.rows = 4;
     prompt.value = b.prompt;
     prompt.placeholder = t('Instruction for the AI, e.g. “Make a short summary of the page.”');
     prompt.addEventListener('input', () => {
       b.prompt = prompt.value;
-      saveSoon({ buttons: settings.buttons });
+      save();
     });
 
     const check = document.createElement('label');
-    check.className = 'check';
+    check.className = 'check-inline';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = b.useContext !== false;
     cb.addEventListener('change', () => {
       b.useContext = cb.checked;
-      saveSoon({ buttons: settings.buttons });
+      save();
     });
     check.append(cb, t('Add the content of the open page (even when context is off in the panel)'));
 
-    const vis = document.createElement('label');
-    vis.className = 'check';
-    const vcb = document.createElement('input');
-    vcb.type = 'checkbox';
-    vcb.checked = b.visible !== false;
-    vcb.addEventListener('change', () => {
-      b.visible = vcb.checked;
-      saveSoon({ buttons: settings.buttons });
+    const remove = document.createElement('button');
+    remove.className = 'small danger';
+    remove.textContent = t('Remove');
+    remove.addEventListener('click', () => {
+      buttons.splice(i, 1);
+      save();
+      renderButtons();
     });
-    vis.append(vcb, t('Show in panel'));
+    const foot = document.createElement('div');
+    foot.className = 'btn-foot';
+    foot.append(check, remove);
 
-    const actions = document.createElement('div');
-    actions.className = 'btn-actions';
-    const mk = (label, title, fn, disabled = false) => {
-      const btn = document.createElement('button');
-      btn.className = 'small';
-      btn.textContent = label;
-      btn.title = title;
-      btn.disabled = disabled;
-      btn.addEventListener('click', fn);
-      return btn;
-    };
-    actions.append(
-      mk('↑', t('Move up'), () => move(i, -1), i === 0),
-      mk('↓', t('Move down'), () => move(i, 1), i === settings.buttons.length - 1),
-      mk('🗑', t('Remove'), () => {
-        settings.buttons.splice(i, 1);
-        saveSoon({ buttons: settings.buttons });
-        renderButtons();
-      }),
-    );
-
-    row.append(name, actions, prompt, vis, check);
+    const body = document.createElement('div');
+    body.className = 'btn-body';
+    body.append(field(t('Button name'), name), field(t('Instruction for the AI'), prompt), foot);
+    row.append(summary, body);
     box.append(row);
   });
 }
@@ -586,11 +613,11 @@ function initButtons() {
   $('yt-prompt').addEventListener('input', (e) => saveSoon({ youtubePrompt: e.target.value }));
   renderButtons();
   $('add-button').addEventListener('click', () => {
-    settings.buttons.push({ id: newId('btn'), name: t('New button'), prompt: '', useContext: true });
+    const added = { id: newId('btn'), name: t('New button'), prompt: '', useContext: true };
+    settings.buttons.push(added);
     saveSoon({ buttons: settings.buttons });
-    renderButtons();
-    const rows = $('buttons').querySelectorAll('.btn-row input[type=text]');
-    rows[rows.length - 1]?.select();
+    renderButtons(added.id);
+    $('buttons').lastElementChild.querySelector('input[type=text]').select();
   });
   $('reset-buttons').addEventListener('click', () => {
     settings.buttons = defaultButtons(settings.uiLanguage);
@@ -608,6 +635,7 @@ function initSelectionMenu() {
 
 async function renderVault() {
   const st = await vaultStatus();
+  $('start-hint').classList.toggle('hidden', st.exists);
   $('vault-setup').classList.add('hidden');
   $('vault-locked').classList.add('hidden');
   $('vault-unlocked').classList.add('hidden');
@@ -646,19 +674,14 @@ function renderSyncInfo(st) {
   const box = $('vault-sync-info');
   const syncOn = settings.syncSettings !== false;
   let text;
-  let cls;
   if (!syncOn) {
-    text = t('🔁 Key sync: OFF. Sync between computers is turned off in General.');
-    cls = 'off';
+    text = t('🔁 Key sync: OFF. Sync between computers is turned off in Data and sync.');
   } else if (st.exists && st.mode === 'password') {
     text = t('🔁 Key sync: ON. The keys are protected by a password, so their encrypted copy is synced to your other computers. Unlock them there with the same password.');
-    cls = 'on';
   } else {
     text = t('🔁 Key sync: OFF. Keys are synced only when they are protected by a password. Set a password to sync them.');
-    cls = 'off';
   }
   box.textContent = text;
-  box.className = `sync-info ${cls}`;
 }
 
 let providersRender = 0;
@@ -668,8 +691,10 @@ async function renderProviders(st) {
   const usable = st.exists && (st.mode === 'local' || st.unlocked);
   const keys = usable ? (await getKeys()) || {} : {};
   if (run !== providersRender) return; // a newer render started meanwhile
-  const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.provider));
+  const unused = $('providers-unused');
+  const open = new Set([...document.querySelectorAll('#providers-section .provider[open]')].map((d) => d.dataset.provider));
   box.textContent = '';
+  unused.textContent = '';
   const el = (tag, props = {}, ...kids) => {
     const n = Object.assign(document.createElement(tag), props);
     n.append(...kids.filter(Boolean));
@@ -751,7 +776,10 @@ async function renderProviders(st) {
         autocomplete: 'off',
       });
       input.dataset.provider = p;
-      body.append(el('label', { className: 'field' }, el('span', { textContent: t('API key') }), input));
+      const save = el('button', { className: 'primary', textContent: t('Save key'), disabled: !usable });
+      save.addEventListener('click', saveTypedKeys);
+      input.addEventListener('keydown', (e) => e.key === 'Enter' && saveTypedKeys());
+      body.append(el('label', { className: 'field' }, el('span', { textContent: t('API key') }), el('div', { className: 'row' }, input, save)));
       if (keys[p]) {
         const rm = el('button', { className: 'small danger', textContent: t('Remove key') });
         rm.addEventListener('click', async () => {
@@ -763,10 +791,12 @@ async function renderProviders(st) {
         body.append(rm);
       }
     }
-    box.append(details);
+    // Only the providers in use are listed right away; the rest wait under "Other providers".
+    const custom = info.editableUrl && p !== 'ollama' && settings.providers?.[p]?.baseUrl;
+    const inUse = p === 'openrouter' || keys[p] || custom || settings.favoriteModels.some((f) => f.provider === p);
+    (inUse ? box : unused).append(details);
   }
-  $('save-keys').disabled = !usable;
-  renderNav();
+  $('providers-more').classList.toggle('hidden', !unused.childElementCount);
   speechModelCache.clear();
   renderSpeechEngines();
 }
@@ -835,28 +865,30 @@ function initVault() {
     $('vault-setup').classList.remove('hidden');
     $('no-password').parentElement.classList.add('hidden');
   });
-  $('save-keys').addEventListener('click', async () => {
-    const keys = (await getKeys()) || {};
-    let changed = 0;
-    const added = [];
-    document.querySelectorAll('#providers input[data-provider]').forEach((inp) => {
-      const v = inp.value.trim();
-      if (v) {
-        if (!keys[inp.dataset.provider]) added.push(inp.dataset.provider);
-        keys[inp.dataset.provider] = v;
-        changed++;
-      }
-    });
-    await saveKeys(keys);
-    const suggested = await suggestModels(added, keys);
-    $('keys-status').textContent = suggested
-      ? t('Keys saved ✓ Suggested models were added to Models; change them as you like.')
-      : changed
-        ? t('Keys saved ✓')
-        : t('Nothing changed.');
-    setTimeout(() => ($('keys-status').textContent = ''), suggested ? 8000 : 2500);
-    renderVault();
+}
+
+/** Saves every key typed into the provider forms. */
+async function saveTypedKeys() {
+  const keys = (await getKeys()) || {};
+  let changed = 0;
+  const added = [];
+  document.querySelectorAll('#providers-section input[data-provider]').forEach((inp) => {
+    const v = inp.value.trim();
+    if (v) {
+      if (!keys[inp.dataset.provider]) added.push(inp.dataset.provider);
+      keys[inp.dataset.provider] = v;
+      changed++;
+    }
   });
+  await saveKeys(keys);
+  const suggested = await suggestModels(added, keys);
+  $('keys-status').textContent = suggested
+    ? t('Keys saved ✓ Suggested models were added to Models; change them as you like.')
+    : changed
+      ? t('Keys saved ✓')
+      : t('Nothing changed.');
+  setTimeout(() => ($('keys-status').textContent = ''), suggested ? 8000 : 2500);
+  renderVault();
 }
 
 /**
@@ -985,39 +1017,47 @@ function initGeneral() {
 
 // ---------------------------------------------------------------- navigation
 
+/** One menu item per section; only the chosen section is shown. */
 function renderNav() {
   const nav = $('nav');
   nav.textContent = '';
-  for (const sec of document.querySelectorAll('.page section[id]')) {
+  for (const sec of document.querySelectorAll('.page > section[id]')) {
     const a = document.createElement('a');
     a.href = `#${sec.id}`;
     a.textContent = sec.querySelector('h2').textContent;
-    a.dataset.section = sec.id;
     nav.append(a);
-    if (sec.id === 'providers-section') {
-      const sub = document.createElement('div');
-      sub.className = 'nav-sub';
-      for (const p of PROVIDER_ORDER) {
-        const s = document.createElement('a');
-        s.href = `#provider-${p}`;
-        s.textContent = PROVIDERS[p].name;
-        s.addEventListener('click', () => {
-          const d = $(`provider-${p}`);
-          if (d) d.open = true;
-        });
-        sub.append(s);
-      }
-      nav.append(sub);
-    }
   }
-  markActiveNav();
 }
 
-function markActiveNav() {
-  const secs = [...document.querySelectorAll('.page section[id]')];
-  let current = secs[0]?.id;
-  for (const sec of secs) if (sec.getBoundingClientRect().top < 120) current = sec.id;
-  document.querySelectorAll('#nav > a').forEach((a) => a.classList.toggle('active', a.dataset.section === current));
+/** Shows the section named in the address. A card inside a section (e.g. #models) works too. */
+function showSection(fallback = 'general') {
+  const target = document.getElementById(location.hash.slice(1));
+  const section = target?.closest('.page > section') || $(fallback);
+  document.querySelectorAll('.page > section').forEach((s) => s.classList.toggle('hidden', s !== section));
+  document.querySelectorAll('#nav a').forEach((a) => {
+    const active = a.hash === `#${section.id}`;
+    a.classList.toggle('active', active);
+    if (active) {
+      a.setAttribute('aria-current', 'page');
+      a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // the menu scrolls sideways in a narrow window
+    } else a.removeAttribute('aria-current');
+  });
+  if (target?.id === 'models') $('model-picker').open = true;
+  if (target && target !== section) target.scrollIntoView();
+  else window.scrollTo(0, 0);
+}
+
+/** The small "?" buttons show and hide the longer explanation of a setting. */
+function initInfo() {
+  document.querySelectorAll('.info').forEach((b) => {
+    b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-controls', b.dataset.info);
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const hidden = $(b.dataset.info).classList.toggle('hidden');
+      b.setAttribute('aria-expanded', String(!hidden));
+    });
+  });
 }
 
 // ---------------------------------------------------------------- about
@@ -1035,7 +1075,9 @@ async function init() {
   setLang(settings.uiLanguage);
   configureProviders(settings);
   applyI18n();
-  window.addEventListener('scroll', markActiveNav, { passive: true });
+  renderNav();
+  initInfo();
+  window.addEventListener('hashchange', () => showSection());
   initGeneral();
   initAbout();
   initAnswers();
@@ -1047,6 +1089,8 @@ async function init() {
   initVault();
   initHistory();
   await renderVault();
+  // Without keys Margo cannot answer, so a new user starts there.
+  showSection((await vaultStatus()).exists ? 'general' : 'ai');
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'session' || (area === 'local' && changes.vault)) renderVault();
   });

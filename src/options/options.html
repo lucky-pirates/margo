@@ -10,276 +10,306 @@
     <div class="layout">
     <nav id="nav" class="nav" data-no-i18n></nav>
     <div class="page">
-      <h1>Margo – settings</h1>
       <div id="saved" class="saved hidden">Saved ✓</div>
 
-      <div class="intro-box">
-        <p><strong>Margo is an open-source project</strong> (<a class="link-github" target="_blank" rel="noopener">source code on GitHub</a>). It does not spy on anyone: no analytics and no servers of its own. Your questions go only to the AI provider you choose.</p>
-        <p>If privacy matters to you, take a look at <a class="link-routstr-confidential" target="_blank" rel="noopener">routstr-confidential</a>.</p>
-      </div>
-
-      <div class="start-box">
-        <strong>Getting started:</strong>
-        <a href="#security">1. Protect the keys with a password</a>
-        <a href="#providers-section">2. Add an API key</a>
-        <a href="#models">3. Choose your models</a>
-      </div>
-
-      <section id="general" class="compact">
+      <section id="general">
         <h2>General</h2>
-        <label class="field narrow">
-          <span>Interface language</span>
-          <select id="ui-language">
-            <option value="en">English</option>
-            <option value="sk">Slovenčina</option>
-          </select>
-        </label>
-        <label class="field narrow">
-          <span>Answer language</span>
-          <select id="language"></select>
-        </label>
-        <label class="check-line">
-          <input id="sync-settings" type="checkbox" />
-          <span>Sync settings between computers through your browser account (needs extension sync turned on in the browser)</span>
-        </label>
-        <p class="hint"><b>API keys are synced only when they are protected by a password.</b> Keys without a password stay on this computer. The password itself is never synced. Chat history is synced only through a folder you choose in the History section.</p>
-      </section>
-
-      <section id="security">
-        <h2>API key security</h2>
-        <div id="vault-status" class="status" data-no-i18n></div>
-        <div id="vault-sync-info" class="sync-info" data-no-i18n></div>
-
-        <div id="vault-setup" class="hidden">
-          <p class="hint">
-            The keys will be encrypted with a password. If you forget the password, you will have to enter the keys again.
-          </p>
-          <div class="row">
-            <input id="new-password" type="password" placeholder="New password" autocomplete="new-password" />
-            <input id="new-password2" type="password" placeholder="Repeat password" autocomplete="new-password" />
-            <button id="set-password" class="primary">Set password</button>
-          </div>
-          <p class="hint">
-            Or <button id="no-password" class="small">continue without a password</button> (the keys are stored encrypted, but with a key kept in the browser, so they are not protected from someone with access to your computer).
-          </p>
-        </div>
-
-        <div id="vault-locked" class="hidden row">
-          <input id="unlock-password" type="password" placeholder="Password" autocomplete="current-password" />
-          <button id="unlock" class="primary">Unlock</button>
-          <button id="unlock-passkey" class="hidden">Unlock with Windows Hello / Touch ID</button>
-          <button id="forgot" class="small danger">I forgot the password (deletes the keys)</button>
-        </div>
-
-        <div id="vault-unlocked" class="hidden row">
-          <button id="lock">Lock now</button>
-          <button id="change-password">Change / set password</button>
-        </div>
-
-        <div id="passkey-line" class="hidden">
-          <div class="row">
-            <button id="passkey-on">Unlock with Windows Hello / Touch ID</button>
-            <button id="passkey-off" class="hidden">Turn off Windows Hello / Touch ID</button>
-            <span id="passkey-status" class="status-inline" data-no-i18n></span>
-          </div>
-          <p class="hint">Instead of the password you confirm with your fingerprint, face or the PIN or password of your computer. It works only on this computer; on another computer turn it on there too. The password keeps working, and changing it turns this off.</p>
-        </div>
-
-        <div id="require-password-line" class="hidden">
-          <label class="check-line">
-            <input id="require-password" type="checkbox" />
-            <span>Ask for the password after the browser starts</span>
+        <div class="card">
+          <label class="field">
+            <span>Interface language</span>
+            <select id="ui-language">
+              <option value="en">English</option>
+              <option value="sk">Slovenčina</option>
+            </select>
           </label>
-          <p class="hint">When off, the keys stay unlocked after a restart, until you lock them with “Lock now”. Anyone using your computer account can then use them.</p>
+          <label class="field">
+            <span>Answer language</span>
+            <select id="language"></select>
+          </label>
+          <label id="look" class="field">
+            <span>Chat font size: <b id="font-size-val"></b></span>
+            <input id="font-size" type="range" min="11" max="22" step="1" />
+          </label>
+          <p id="font-preview" class="font-preview">This is how answer text will look in the panel.</p>
+        </div>
+        <div class="about-box">
+          <p><strong>Margo is an open-source project</strong> (<a class="link-github" target="_blank" rel="noopener">source code on GitHub</a>). It does not spy on anyone: no analytics and no servers of its own. Your questions go only to the AI provider you choose.</p>
+          <p>If privacy matters to you, take a look at <a class="link-routstr-confidential" target="_blank" rel="noopener">routstr-confidential</a>.</p>
         </div>
       </section>
 
-      <section id="providers-section">
-        <h2>AI providers</h2>
-        <p class="hint">OpenRouter is the default. You choose the model in the panel by clicking the model name.</p>
-        <div id="providers" data-no-i18n></div>
-        <button id="save-keys" class="primary">Save keys</button>
-        <span id="keys-status" class="status-inline" data-no-i18n></span>
-      </section>
+      <section id="ai">
+        <h2>AI and models</h2>
+        <p id="start-hint" class="start-box hidden">Getting started: choose a password, add an API key, then pick your models.</p>
 
-      <section id="models">
-        <h2>Models</h2>
-        <p class="hint">Tick the models you want to choose from in the panel and to compare answers with. Prices are per 1 million tokens (input / output).</p>
-        <div id="fav-list" class="fav-list" data-no-i18n></div>
-        <div id="model-tabs" class="tabs" data-no-i18n></div>
-        <div class="row model-tools">
-          <input id="model-search" type="search" placeholder="Search models…" />
-          <select id="model-sort">
-            <option value="name">By name</option>
-            <option value="price">By price</option>
-          </select>
-          <button id="model-refresh" class="small" title="Refresh the list">⟳</button>
+        <div id="security" class="card">
+          <h3>API key security</h3>
+          <div class="field">
+            <div id="vault-status" class="status" data-no-i18n></div>
+            <div id="vault-unlocked" class="hidden row">
+              <button id="lock" class="small">Lock now</button>
+              <button id="change-password" class="small">Change / set password</button>
+            </div>
+          </div>
+
+          <div id="vault-setup" class="hidden">
+            <p class="hint">
+              The keys will be encrypted with a password. If you forget the password, you will have to enter the keys again.
+            </p>
+            <div class="row">
+              <input id="new-password" type="password" placeholder="New password" autocomplete="new-password" />
+              <input id="new-password2" type="password" placeholder="Repeat password" autocomplete="new-password" />
+              <button id="set-password" class="primary">Set password</button>
+            </div>
+            <p class="hint">
+              Or <button id="no-password" class="small">continue without a password</button> (the keys are stored encrypted, but with a key kept in the browser, so they are not protected from someone with access to your computer).
+            </p>
+          </div>
+
+          <div id="vault-locked" class="hidden row">
+            <input id="unlock-password" type="password" placeholder="Password" autocomplete="current-password" />
+            <button id="unlock" class="primary">Unlock</button>
+            <button id="unlock-passkey" class="hidden">Unlock with Windows Hello / Touch ID</button>
+            <button id="forgot" class="small danger">I forgot the password (deletes the keys)</button>
+          </div>
+
+          <div id="require-password-line" class="hidden">
+            <label class="field">
+              <span>Ask for the password after the browser starts <button type="button" class="info" data-info="info-require" aria-label="More information" title="More information">?</button></span>
+              <input id="require-password" class="switch" type="checkbox" role="switch" />
+            </label>
+            <p id="info-require" class="hint hidden">When off, the keys stay unlocked after a restart, until you lock them with “Lock now”. Anyone using your computer account can then use them.</p>
+          </div>
+
+          <div id="passkey-line" class="hidden">
+            <div class="field">
+              <span>Windows Hello / Touch ID <button type="button" class="info" data-info="info-passkey" aria-label="More information" title="More information">?</button></span>
+              <div class="row">
+                <button id="passkey-on" class="small">Turn on</button>
+                <button id="passkey-off" class="small hidden">Turn off</button>
+                <span id="passkey-status" class="status-inline" data-no-i18n></span>
+              </div>
+            </div>
+            <p id="info-passkey" class="hint hidden">Instead of the password you confirm with your fingerprint, face or the PIN or password of your computer. It works only on this computer; on another computer turn it on there too. The password keeps working, and changing it turns this off.</p>
+          </div>
+          <p id="vault-sync-info" class="hint sync-info" data-no-i18n></p>
         </div>
-        <div id="model-status" class="hint" data-no-i18n></div>
-        <ul id="model-list" class="model-list" data-no-i18n></ul>
+
+        <div id="providers-section" class="card">
+          <h3>AI providers</h3>
+          <div id="providers" data-no-i18n></div>
+          <details id="providers-more" class="more">
+            <summary>Other providers</summary>
+            <div id="providers-unused" data-no-i18n></div>
+          </details>
+          <p id="keys-status" class="hint" role="status" data-no-i18n></p>
+        </div>
+
+        <div id="models" class="card">
+          <h3>Models in the panel</h3>
+          <div id="fav-list" class="fav-list" data-no-i18n></div>
+          <details id="model-picker" class="more">
+            <summary>Add or remove models</summary>
+            <p class="hint">Tick the models you want to choose from in the panel and to compare answers with. Prices are per 1 million tokens (input / output).</p>
+            <div class="row model-tools">
+              <select id="model-provider" data-no-i18n></select>
+              <input id="model-search" type="search" placeholder="Search models…" />
+              <select id="model-sort">
+                <option value="name">By name</option>
+                <option value="price">By price</option>
+              </select>
+              <button id="model-refresh" class="small" title="Refresh the list">⟳</button>
+            </div>
+            <div id="model-status" class="hint" data-no-i18n></div>
+            <ul id="model-list" class="model-list" data-no-i18n></ul>
+          </details>
+        </div>
       </section>
 
       <section id="answers">
         <h2>Answers</h2>
-        <label class="field">
-          <span>Instruction for the model (system prompt)</span>
-          <textarea id="system-prompt" rows="5" placeholder="E.g.: Answer briefly and to the point. I am a programmer, no need to explain technical terms."></textarea>
-        </label>
-        <div class="compact">
+        <div class="card">
+          <label class="field stack">
+            <span>Instruction for the model (system prompt)</span>
+            <textarea id="system-prompt" rows="5" placeholder="E.g.: Answer briefly and to the point. I am a programmer, no need to explain technical terms."></textarea>
+          </label>
           <label class="field">
             <span>Web search</span>
             <input id="web-search" class="switch" type="checkbox" role="switch" />
           </label>
-          <label class="field">
-            <span>Search mode</span>
-            <select id="search-mode">
-              <option value="auto">Model's own search, else the engine below</option>
-              <option value="always">Always the engine below</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Search engine</span>
-            <select id="search-engine">
-              <option value="exa">Exa (about $0.007 per search)</option>
-              <option value="parallel">Parallel (about $0.005 per search)</option>
-              <option value="firecrawl">Firecrawl (full page text, about $0.07 per search)</option>
-            </select>
-          </label>
-          <p class="hint" style="margin-bottom: 18px">Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.</p>
-          <label class="field narrow">
-            <span>Maximum page context length (characters)</span>
-            <span class="with-note">
-              <input id="max-context" type="number" min="5000" step="5000" />
-              <span id="max-context-tokens" class="field-note" data-no-i18n></span>
-            </span>
-          </label>
+          <details class="more">
+            <summary>Advanced</summary>
+            <label class="field">
+              <span>Search mode <button type="button" class="info" data-info="info-search" aria-label="More information" title="More information">?</button></span>
+              <select id="search-mode">
+                <option value="auto">Model's own search, else the engine below</option>
+                <option value="always">Always the engine below</option>
+              </select>
+            </label>
+            <p id="info-search" class="hint hidden">Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.</p>
+            <label class="field">
+              <span>Search engine</span>
+              <select id="search-engine">
+                <option value="exa">Exa (about $0.007 per search)</option>
+                <option value="parallel">Parallel (about $0.005 per search)</option>
+                <option value="firecrawl">Firecrawl (full page text, about $0.07 per search)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Maximum page context length (characters)</span>
+              <span class="with-note">
+                <input id="max-context" type="number" min="5000" step="5000" />
+                <span id="max-context-tokens" class="field-note" data-no-i18n></span>
+              </span>
+            </label>
+          </details>
         </div>
       </section>
 
       <section id="panel-buttons">
         <h2>Panel buttons</h2>
-        <p class="hint">Each button sends its instruction to the model. When “page context” is on, the model also gets the content of the open page or the YouTube video subtitles.</p>
-        <label class="check-line">
-          <input id="yt-button" type="checkbox" />
-          <span>On YouTube videos, offer the button <b>Summarize video</b> (reads the subtitles: turns them on for a moment and off again)</span>
-        </label>
-        <label class="field">
-          <span>Instruction for the video summary</span>
-          <textarea id="yt-prompt" rows="2"></textarea>
-        </label>
+        <p class="lead">Click a button to edit it. The switch shows or hides it in the panel.</p>
         <div id="buttons" data-no-i18n></div>
-        <button id="add-button">＋ Add button</button>
-        <button id="reset-buttons" class="small">Restore defaults</button>
-      </section>
-
-      <section id="look">
-        <h2>Appearance</h2>
-        <label class="field">
-          <span>Chat font size: <b id="font-size-val"></b></span>
-          <input id="font-size" type="range" min="11" max="22" step="1" />
-        </label>
-        <p id="font-preview" class="font-preview">This is how answer text will look in the panel.</p>
-      </section>
-
-      <section id="voice" class="compact">
-        <h2>Voice: dictation and reading aloud</h2>
-        <p class="hint">Besides the browser, only AI providers that have an API key (or an address, for the custom API) are offered, with their speech models.</p>
-        <h3>Dictation</h3>
-        <label class="field">
-          <span>Dictate through</span>
-          <select id="stt-engine" data-no-i18n></select>
-        </label>
-        <label id="stt-model-field" class="field hidden">
-          <span>Transcription model</span>
-          <select id="stt-model" data-no-i18n></select>
-        </label>
-        <label class="field narrow">
-          <span>Stop after silence, seconds (0 = never)</span>
-          <input id="dictation-silence" type="number" min="0" max="120" step="1" />
-        </label>
-        <label class="field">
-          <span>When dictation stops</span>
-          <select id="dictation-after">
-            <option value="stay">Keep the text in the field (send it yourself)</option>
-            <option value="send">Send it right away</option>
-          </select>
-        </label>
-
-        <h3>Reading aloud</h3>
-        <label class="field">
-          <span>Read through</span>
-          <select id="tts-engine" data-no-i18n></select>
-        </label>
-        <div id="tts-browser">
-          <label class="field">
-            <span>Voice</span>
-            <div class="row">
-              <select id="tts-voice" data-no-i18n></select>
-              <label class="check-inline"><input id="tts-all" type="checkbox" /> all languages</label>
-            </div>
-          </label>
-        </div>
-        <div id="tts-azure" class="hidden">
-          <p class="hint">Create a Speech resource in the Azure portal and copy its key and region (e.g. westeurope).</p>
-          <div class="row">
-            <label class="field"><span>Region</span><input id="azure-region" type="text" placeholder="westeurope" /></label>
-            <label class="field"><span>Voice</span><input id="azure-voice" type="text" list="azure-voices" placeholder="sk-SK-ViktoriaNeural" /></label>
+        <details class="btn-row btn-yt">
+          <summary>
+            <strong>Summarize video</strong>
+            <span class="tag">only on YouTube</span>
+            <input id="yt-button" class="switch" type="checkbox" role="switch" aria-label="Show in panel" title="Show in panel" />
+          </summary>
+          <div class="btn-body">
+            <label class="field stack">
+              <span>Instruction for the video summary</span>
+              <textarea id="yt-prompt" rows="4"></textarea>
+            </label>
+            <p class="hint">Reads the subtitles: turns them on for a moment and off again.</p>
           </div>
-          <datalist id="azure-voices">
-            <option value="sk-SK-ViktoriaNeural"></option>
-            <option value="sk-SK-LukasNeural"></option>
-            <option value="cs-CZ-VlastaNeural"></option>
-            <option value="cs-CZ-AntoninNeural"></option>
-            <option value="en-US-AvaMultilingualNeural"></option>
-            <option value="en-US-AndrewMultilingualNeural"></option>
-            <option value="en-GB-SoniaNeural"></option>
-            <option value="de-DE-SeraphinaMultilingualNeural"></option>
-          </datalist>
-          <div class="row">
-            <input id="azure-key" type="password" placeholder="Azure Speech key" autocomplete="off" />
-            <button id="azure-key-save" class="small">Save key</button>
-            <span id="azure-key-status" class="status-inline" data-no-i18n></span>
-          </div>
-        </div>
-        <div id="tts-ai" class="hidden">
-          <label class="field">
-            <span>Model</span>
-            <select id="tts-model" data-no-i18n></select>
-          </label>
-          <label class="field">
-            <span>Voice</span>
-            <select id="tts-ai-voice" data-no-i18n></select>
-          </label>
-        </div>
-        <label class="field">
-          <span>Reading speed: <b id="tts-rate-val"></b></span>
-          <input id="tts-rate" type="range" min="0.5" max="2" step="0.1" />
-        </label>
-        <button id="tts-test" class="small">▶ Try it</button>
-      </section>
-
-      <section id="backup">
-        <h2>Backup of settings</h2>
-        <p class="hint">Saves settings, buttons and the model list to a file. API keys and chat history are not included.</p>
-        <button id="export-settings">Export settings</button>
-        <button id="import-settings">Import settings</button>
-        <input id="import-file" type="file" accept=".json,application/json" class="hidden" />
-        <span id="backup-status" class="status-inline" data-no-i18n></span>
-      </section>
-
-      <section id="history">
-        <h2>History</h2>
-        <h3>Sync folder</h3>
-        <p class="hint">Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer. The chats are stored there unencrypted, including the page content you shared with the AI.</p>
-        <p id="history-folder-state" class="hint" data-no-i18n></p>
+        </details>
         <div class="row">
-          <button id="history-folder-pick">Choose folder</button>
-          <button id="history-folder-sync" class="hidden">Sync now</button>
-          <button id="history-folder-forget" class="hidden">Stop using the folder</button>
+          <button id="add-button">＋ Add button</button>
+          <button id="reset-buttons" class="quiet">Restore defaults</button>
         </div>
-        <h3>Delete history</h3>
-        <button id="clear-history" class="danger">Clear the whole chat history</button>
-        <span id="history-status" class="status-inline" data-no-i18n></span>
+      </section>
+
+      <section id="voice">
+        <h2>Voice</h2>
+        <div class="card">
+          <h3>Dictation</h3>
+          <label class="field">
+            <span>Dictate through <button type="button" class="info" data-info="info-voice" aria-label="More information" title="More information">?</button></span>
+            <select id="stt-engine" data-no-i18n></select>
+          </label>
+          <p id="info-voice" class="hint hidden">Besides the browser, only AI providers that have an API key (or an address, for the custom API) are offered, with their speech models.</p>
+          <label id="stt-model-field" class="field hidden">
+            <span>Transcription model</span>
+            <select id="stt-model" data-no-i18n></select>
+          </label>
+          <label class="field">
+            <span>When dictation stops</span>
+            <select id="dictation-after">
+              <option value="stay">Keep the text in the field (send it yourself)</option>
+              <option value="send">Send it right away</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Stop after silence, seconds (0 = never)</span>
+            <input id="dictation-silence" type="number" min="0" max="120" step="1" />
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>Reading aloud</h3>
+          <label class="field">
+            <span>Read through</span>
+            <select id="tts-engine" data-no-i18n></select>
+          </label>
+          <div id="tts-browser">
+            <label class="field">
+              <span>Voice</span>
+              <div class="row">
+                <select id="tts-voice" data-no-i18n></select>
+                <label class="check-inline"><input id="tts-all" type="checkbox" /> all languages</label>
+              </div>
+            </label>
+          </div>
+          <div id="tts-azure" class="hidden">
+            <p class="hint">Create a Speech resource in the Azure portal and copy its key and region (e.g. westeurope).</p>
+            <label class="field"><span>Region</span><input id="azure-region" type="text" placeholder="westeurope" /></label>
+              <label class="field"><span>Voice</span><input id="azure-voice" type="text" list="azure-voices" placeholder="sk-SK-ViktoriaNeural" /></label>
+            <datalist id="azure-voices">
+              <option value="sk-SK-ViktoriaNeural"></option>
+              <option value="sk-SK-LukasNeural"></option>
+              <option value="cs-CZ-VlastaNeural"></option>
+              <option value="cs-CZ-AntoninNeural"></option>
+              <option value="en-US-AvaMultilingualNeural"></option>
+              <option value="en-US-AndrewMultilingualNeural"></option>
+              <option value="en-GB-SoniaNeural"></option>
+              <option value="de-DE-SeraphinaMultilingualNeural"></option>
+            </datalist>
+            <div class="row">
+              <input id="azure-key" type="password" placeholder="Azure Speech key" autocomplete="off" />
+              <button id="azure-key-save" class="small">Save key</button>
+              <span id="azure-key-status" class="status-inline" data-no-i18n></span>
+            </div>
+          </div>
+          <div id="tts-ai" class="hidden">
+            <label class="field">
+              <span>Model</span>
+              <select id="tts-model" data-no-i18n></select>
+            </label>
+            <label class="field">
+              <span>Voice</span>
+              <select id="tts-ai-voice" data-no-i18n></select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Reading speed: <b id="tts-rate-val"></b></span>
+            <input id="tts-rate" type="range" min="0.5" max="2" step="0.1" />
+          </label>
+          <button id="tts-test" class="small">▶ Try it</button>
+        </div>
+      </section>
+
+      <section id="data">
+        <h2>Data and sync</h2>
+        <div class="card">
+          <h3>Settings</h3>
+          <label class="field">
+            <span>Sync through your browser account <button type="button" class="info" data-info="info-sync" aria-label="More information" title="More information">?</button></span>
+            <input id="sync-settings" class="switch" type="checkbox" role="switch" />
+          </label>
+          <p id="info-sync" class="hint hidden">Extension sync must be turned on in the browser. The password itself is never synced.</p>
+          <p class="hint"><b>API keys are synced only when they are protected by a password.</b></p>
+          <div id="backup" class="field">
+            <span>Backup to a file <button type="button" class="info" data-info="info-backup" aria-label="More information" title="More information">?</button></span>
+            <div class="row">
+              <button id="export-settings" class="small">Export</button>
+              <button id="import-settings" class="small">Import</button>
+              <input id="import-file" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+          <p id="info-backup" class="hint hidden">Saves settings, buttons and the model list to a file. API keys and chat history are not included.</p>
+          <p id="backup-status" class="hint" role="status" data-no-i18n></p>
+        </div>
+
+        <div id="history" class="card">
+          <h3>Chat history</h3>
+          <div class="field">
+            <span>Sync folder <button type="button" class="info" data-info="info-folder" aria-label="More information" title="More information">?</button></span>
+            <div class="row">
+              <button id="history-folder-pick" class="small">Choose folder</button>
+              <button id="history-folder-sync" class="small hidden">Sync now</button>
+              <button id="history-folder-forget" class="small hidden">Stop using the folder</button>
+            </div>
+          </div>
+          <p id="history-folder-state" class="hint" data-no-i18n></p>
+          <p id="info-folder" class="hint hidden">Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer.</p>
+          <p class="hint">Chats in the folder are not encrypted, including the page content you shared with the AI.</p>
+          <div class="field">
+            <span>Delete history</span>
+            <div class="row"><button id="clear-history" class="small danger">Clear the whole chat history</button></div>
+          </div>
+          <p id="history-status" class="hint" role="status" data-no-i18n></p>
+        </div>
       </section>
       <footer class="about" data-no-i18n>
         <span id="about-version"></span>

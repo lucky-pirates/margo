@@ -9,7 +9,6 @@ const SK = {
   error: 'chyba',
   'When dictation stops': 'Po skončení diktovania',
   'Unlock with Windows Hello / Touch ID': 'Odomykať cez Windows Hello / Touch ID',
-  'Turn off Windows Hello / Touch ID': 'Vypnúť Windows Hello / Touch ID',
   '✓ On for this computer': '✓ Zapnuté pre tento počítač',
   'Instead of the password you confirm with your fingerprint, face or the PIN or password of your computer. It works only on this computer; on another computer turn it on there too. The password keeps working, and changing it turns this off.': 'Namiesto hesla potvrdíš odtlačkom prsta, tvárou alebo PIN kódom či heslom počítača. Funguje len na tomto počítači, na inom ho zapni tam. Heslo naďalej funguje a jeho zmena toto vypne.',
   'Windows Hello / Touch ID': 'Windows Hello / Touch ID',
@@ -163,11 +162,33 @@ const SK = {
   'Margo – settings': 'Margo – nastavenia',
   'Saved ✓': 'Uložené ✓',
   General: 'Všeobecné',
+  'More information': 'Viac informácií',
+  'AI and models': 'AI a modely',
+  'Getting started: choose a password, add an API key, then pick your models.':
+    'Ako začať: zvoľ si heslo, pridaj API kľúč a vyber si modely.',
+  'Turn on': 'Zapnúť',
+  'Turn off': 'Vypnúť',
+  'Other providers': 'Ďalší poskytovatelia',
+  'Models in the panel': 'Modely v paneli',
+  'Add or remove models': 'Pridať alebo odobrať modely',
+  Advanced: 'Pokročilé',
+  'Click a button to edit it. The switch shows or hides it in the panel.':
+    'Kliknutím tlačidlo upravíš. Prepínač ho v paneli zobrazí alebo skryje.',
+  'only on YouTube': 'len na YouTube',
+  'Reads the subtitles: turns them on for a moment and off again.': 'Prečíta titulky: na chvíľu ich zapne a zase vypne.',
+  'Instruction for the AI': 'Inštrukcia pre AI',
+  'Data and sync': 'Dáta a synchronizácia',
+  'Sync through your browser account': 'Synchronizovať cez účet v prehliadači',
+  'Extension sync must be turned on in the browser. The password itself is never synced.':
+    'V prehliadači musí byť zapnutá synchronizácia rozšírení. Samotné heslo sa nesynchronizuje nikdy.',
+  'Backup to a file': 'Záloha do súboru',
+  Export: 'Exportovať',
+  Import: 'Importovať',
+  'Chat history': 'História chatov',
+  'Chats in the folder are not encrypted, including the page content you shared with the AI.':
+    'Chaty v priečinku nie sú šifrované, vrátane obsahu stránok, ktorý si poslal AI.',
   'made by': 'vytvoril',
   'Getting started:': 'Ako začať:',
-  '1. Protect the keys with a password': '1. Chráň kľúče heslom',
-  '2. Add an API key': '2. Pridaj API kľúč',
-  '3. Choose your models': '3. Vyber si modely',
   'Interface language': 'Jazyk rozhrania',
   Answers: 'Odpovede',
   'Answer language': 'Jazyk odpovede',
@@ -197,11 +218,9 @@ const SK = {
   'By name': 'Podľa názvu',
   'By price': 'Podľa ceny',
   'Refresh the list': 'Obnoviť zoznam',
-  Appearance: 'Vzhľad',
   'Chat font size:': 'Veľkosť písma v chate:',
   'This is how answer text will look in the panel.': 'Takto bude vyzerať text odpovede v paneli.',
   'Reading aloud': 'Čítanie nahlas',
-  'Voice: dictation and reading aloud': 'Hlas: diktovanie a čítanie nahlas',
   Dictation: 'Diktovanie',
   'Dictate through': 'Diktovať cez',
   'Browser (built-in speech recognition, free)': 'Prehliadač (vstavané rozpoznávanie reči, zadarmo)',
@@ -226,11 +245,6 @@ const SK = {
   'Reading speed:': 'Rýchlosť čítania:',
   '▶ Try it': '▶ Vyskúšať',
   'Panel buttons': 'Tlačidlá v paneli',
-  'Each button sends its instruction to the model. When “page context” is on, the model also gets the content of the open page or the YouTube video subtitles.':
-    'Každé tlačidlo pošle svoju inštrukciu modelu. Ak je zapnutý „kontext stránky“, model dostane aj obsah otvorenej stránky alebo titulky YouTube videa.',
-  'On YouTube videos, offer the button': 'Na YouTube videu ponúknuť tlačidlo',
-  '(reads the subtitles: turns them on for a moment and off again)':
-    '(prečíta titulky: na chvíľu ich zapne a zase vypne)',
   'Instruction for the video summary': 'Inštrukcia pre zhrnutie videa',
   '＋ Add button': '＋ Pridať tlačidlo',
   'Restore defaults': 'Obnoviť predvolené',
@@ -251,15 +265,11 @@ const SK = {
   'When off, the keys stay unlocked after a restart, until you lock them with “Lock now”. Anyone using your computer account can then use them.':
     'Keď je vypnuté, kľúče ostanú odomknuté aj po reštarte, kým ich nezamkneš tlačidlom „Zamknúť teraz“. Vtedy ich môže použiť ktokoľvek s prístupom k tvojmu používateľskému účtu v počítači.',
   'AI providers': 'Poskytovatelia AI',
-  'Sync settings between computers through your browser account (needs extension sync turned on in the browser)':
-    'Synchronizovať nastavenia medzi počítačmi cez účet v prehliadači (v prehliadači musí byť zapnutá synchronizácia rozšírení)',
   'API keys are synced only when they are protected by a password.':
     'API kľúče sa synchronizujú iba vtedy, keď sú chránené heslom.',
-  'Keys without a password stay on this computer. The password itself is never synced. Chat history is synced only through a folder you choose in the History section.':
-    'Kľúče bez hesla ostanú len na tomto počítači. Samotné heslo sa nesynchronizuje nikdy. História chatov sa synchronizuje len cez priečinok, ktorý si vyberieš v časti História.',
   'Sync folder': 'Priečinok na synchronizáciu',
-  'Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer. The chats are stored there unencrypted, including the page content you shared with the AI.':
-    'Vyber priečinok, ktorý sa synchronizuje medzi tvojimi počítačmi, napr. v OneDrive alebo Dropboxe. Margo doň uloží každý chat ako súbor a načíta chaty z tvojich ostatných počítačov. Na každom počítači vyber ten istý priečinok. Chaty sú tam uložené nešifrované, vrátane obsahu stránok, ktorý si poslal AI.',
+  'Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer.':
+    'Vyber priečinok, ktorý sa synchronizuje medzi tvojimi počítačmi, napr. v OneDrive alebo Dropboxe. Margo doň uloží každý chat ako súbor a načíta chaty z tvojich ostatných počítačov. Na každom počítači vyber ten istý priečinok.',
   'Choose folder': 'Vybrať priečinok',
   'Choose another folder': 'Vybrať iný priečinok',
   'Sync now': 'Synchronizovať teraz',
@@ -270,28 +280,22 @@ const SK = {
   'Folder: {name} (click “Sync now” to allow access again)': 'Priečinok: {name} (prístup znova povolíš tlačidlom „Synchronizovať teraz“)',
   'History synced with the folder.': 'História je zosynchronizovaná s priečinkom.',
   '↻ Sync with the history folder': '↻ Synchronizovať s priečinkom histórie',
-  '🔁 Key sync: OFF. Sync between computers is turned off in General.':
-    '🔁 Synchronizácia kľúčov: VYPNUTÁ. Synchronizácia medzi počítačmi je vypnutá v časti Všeobecné.',
+  '🔁 Key sync: OFF. Sync between computers is turned off in Data and sync.':
+    '🔁 Synchronizácia kľúčov: VYPNUTÁ. Synchronizácia medzi počítačmi je vypnutá v časti Dáta a synchronizácia.',
   '🔁 Key sync: ON. The keys are protected by a password, so their encrypted copy is synced to your other computers. Unlock them there with the same password.':
     '🔁 Synchronizácia kľúčov: ZAPNUTÁ. Kľúče sú chránené heslom, preto sa ich zašifrovaná kópia prenesie na tvoje ďalšie počítače. Tam ich odomkneš tým istým heslom.',
   '🔁 Key sync: OFF. Keys are synced only when they are protected by a password. Set a password to sync them.':
     '🔁 Synchronizácia kľúčov: VYPNUTÁ. Kľúče sa synchronizujú iba vtedy, keď sú chránené heslom. Nastav heslo, ak ich chceš synchronizovať.',
-  'OpenRouter is the default. You choose the model in the panel by clicking the model name.':
-    'Predvolený je OpenRouter. Model vyberieš v paneli kliknutím na názov modelu.',
-  'Save keys': 'Uložiť kľúče',
   'Clear the whole chat history': 'Vymazať celú históriu chatov',
-  'Backup of settings': 'Záloha nastavení',
   'Saves settings, buttons and the model list to a file. API keys and chat history are not included.':
     'Uloží nastavenia, tlačidlá a zoznam modelov do súboru. API kľúče ani história chatov v ňom nie sú.',
-  'Export settings': 'Exportovať nastavenia',
-  'Import settings': 'Importovať nastavenia',
   'Settings imported ✓': 'Nastavenia naimportované ✓',
   'This file does not contain Margo settings.': 'Tento súbor neobsahuje nastavenia Margo.',
   'Automatic (language of the question)': 'Automaticky (podľa jazyka otázky)',
   'Remove from list': 'Odobrať',
   'Loading models…': 'Načítavam modely…',
-  'To load {name} models, first save the API key (below) and unlock the keys.':
-    'Na načítanie modelov {name} najprv ulož API kľúč (nižšie) a odomkni kľúče.',
+  'To load {name} models, first save its API key and unlock the keys.':
+    'Na načítanie modelov {name} najprv ulož jeho API kľúč a odomkni kľúče.',
   'Automatic (by answer language)': 'Automaticky (podľa jazyka odpovede)',
   'Hello, this is how my voice sounds when reading answers.': 'Ahoj, takto znie môj hlas pri čítaní odpovedí.',
   'Button name': 'Názov tlačidla',

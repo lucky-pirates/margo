@@ -1288,3 +1288,40 @@ body {
 .picker-manage:hover {
   color: var(--fg);
 }
+
+/* Text selected on a page: above the input field and in the sent question. */
+.quote-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.quote-chip .quote-text,
+.msg-quote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 3px solid var(--brand);
+  color: var(--fg2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.quote-chip .quote-text {
+  flex: 1;
+}
+
+.quote-chip .att-x {
+  border: none;
+  background: transparent;
+  color: var(--fg2);
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.msg-quote {
+  margin-bottom: 4px;
+}

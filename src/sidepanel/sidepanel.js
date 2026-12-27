@@ -37,6 +37,7 @@ import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
+import { onSelectionRequest, selectionLabel, selectionPrompt } from '../lib/selection.js';
 import { $, today, downloadText } from '../ui/dom.js';
 
 
@@ -56,6 +57,8 @@ const state = {
   modelInfo: {}, // "provider|id" -> model info from cache
   running: new Map(), // response id -> AbortController
   attachments: [], // pending attachments for the next message
+  quote: null, // text selected on a page that the next question is about
+  selectionQueue: null, // selection menu request waiting for a running answer or for unlocking
   picker: { mode: 'select', msg: null, anchor: null },
   recognition: null, // browser dictation in progress
   transcribing: false, // AI dictation waiting for the text
@@ -432,6 +435,56 @@ function renderAttachments() {
   });
 }
 
+// ---------------------------------------------------------------- selected text
+
+/** The selected text the next question is about, shown above the input field. */
+function setQuote(quote) {
+  state.quote = quote;
+  const box = $('quote');
+  box.classList.toggle('hidden', !quote);
+  box.textContent = '';
+  $('input').placeholder = quote ? t('Ask about the selected text…') : t('Ask anything…');
+  if (!quote) return;
+  box.append(
+    el('span', { class: 'quote-text', title: quote.title }, quote.text.slice(0, 500)),
+    el('button', { class: 'att-x', title: t('Remove'), onclick: () => setQuote(null) }, '✕'),
+  );
+}
+
+const sameUrl = (a, b) => !!a && !!b && a.split('#')[0] === b.split('#')[0];
+
+/** The page the current chat is about: the last one shared in it. */
+const chatUrl = () => state.conv.messages.findLast((m) => m.context)?.context.url;
+
+/** An action from the selection menu. It waits while an answer is being written or the keys are locked. */
+async function runSelection(request) {
+  if (state.running.size || !(await refreshLockState())) {
+    state.selectionQueue = request;
+    return;
+  }
+  state.selectionQueue = null;
+  const { action, around, title, url } = request;
+  const quote = { text: request.text.slice(0, state.settings.maxContextChars), around, title, url };
+  // One page, one chat: text from another page starts a new one.
+  if (state.conv.messages.length && !sameUrl(chatUrl(), url)) {
+    state.conv = newConversation();
+    renderConversation();
+  }
+  $('history').classList.add('hidden');
+  if (action === 'ask') {
+    setQuote(quote);
+    $('input').focus();
+    return;
+  }
+  const { language, uiLanguage } = state.settings;
+  const target = languageName(language === 'auto' ? uiLanguage : language, locale());
+  await send(selectionPrompt(action, target), { label: selectionLabel(action), quote });
+}
+
+function runQueuedSelection() {
+  if (state.selectionQueue) runSelection(state.selectionQueue);
+}
+
 // ---------------------------------------------------------------- voice input
 
 /** Calls onSilence after the set time without sound on the microphone. Returns a function that stops watching. */
@@ -671,6 +724,7 @@ function renderConversation(scroll = true) {
 
 function renderMessage(msg) {
   if (msg.role === 'user') {
+    const quoted = msg.context?.quoted;
     const ctx = msg.context
       ? el(
           'span',
@@ -689,11 +743,12 @@ function renderMessage(msg) {
           ),
         )
       : null;
+    const quote = quoted ? el('div', { class: 'msg-quote' }, msg.context.selection) : null;
     const text = msg.label ? `⚡ ${msg.label}` : msg.content;
     return el(
       'div',
       { class: 'msg user-wrap', id: `m-${msg.id}` },
-      el('div', { class: 'msg user' }, ctx, atts, text),
+      el('div', { class: 'msg user' }, ctx, quote, atts, text),
       el('div', { class: 'actions' }, copyButton(() => msg.content), speakButton(`u-${msg.id}`, () => msg.content)),
     );
   }
@@ -1051,7 +1106,10 @@ function userText(msg, includeContext, nonce) {
     parts.push(wrapUntrusted(nonce, 'file', f.data, { name: f.name }));
   }
   if (ctx) {
-    if (includeContext) {
+    if (ctx.kind === 'selection') {
+      // Only the selected text was shared, with a little of the page around it.
+      if (ctx.text) parts.push(wrapUntrusted(nonce, 'text around the selection', ctx.text, { title: ctx.title, url: ctx.url }));
+    } else if (includeContext) {
       parts.push(wrapUntrusted(nonce, ctx.kind === 'youtube' ? 'video' : 'page', ctx.text, { title: ctx.title, url: ctx.url }));
     } else {
       parts.push(`(The page "${ctx.title}", ${ctx.url}, was shared earlier in this conversation.)`);
@@ -1070,7 +1128,7 @@ function apiMessages(upto, provider, model, nonce) {
   const fullCtx = new Set();
   for (let i = msgs.length - 1; i >= 0; i--) {
     const c = msgs[i].context;
-    if (msgs[i].role === 'user' && c && !seen.has(c.url)) {
+    if (msgs[i].role === 'user' && c && c.kind !== 'selection' && !seen.has(c.url)) {
       seen.add(c.url);
       fullCtx.add(i);
     }
@@ -1199,16 +1257,23 @@ async function runResponse(msg, r, index) {
     updateSendButton();
     renderModelHint();
     await saveConversation(state.conv);
+    runQueuedSelection();
   }
 }
 
-async function send(text, { label = null, forceContext = false } = {}) {
+/**
+ * `quote` is the text selected on a page for a selection menu action. Such an action sends only that
+ * text: not the whole page, and not the files or the quote prepared for the next question.
+ */
+async function send(text, { label = null, forceContext = false, quote = null } = {}) {
   text = text.trim();
-  const attachments = state.attachments;
+  const quoteOnly = !!quote;
+  if (!quoteOnly && !label) quote = state.quote;
+  const attachments = quoteOnly ? [] : state.attachments;
   if ((!text && !attachments.length) || state.running.size) return;
   if (otherModelAnswer()) {
     // Ask first which model should answer; the question is sent after the choice.
-    state.pendingSend = [text, { label, forceContext }];
+    state.pendingSend = [text, { label, forceContext, quote: quoteOnly ? quote : null }];
     renderModelHint();
     return;
   }
@@ -1221,7 +1286,7 @@ async function send(text, { label = null, forceContext = false } = {}) {
 
   let context = null;
   const notes = [];
-  if (state.settings.pageContext || forceContext) {
+  if (!quoteOnly && (state.settings.pageContext || forceContext)) {
     try {
       const ctx = await getPageContext({
         maxChars: state.settings.maxContextChars,
@@ -1232,6 +1297,15 @@ async function send(text, { label = null, forceContext = false } = {}) {
     } catch (err) {
       notes.push(t('Could not read the page content: {error}', { error: err.message }));
     }
+  }
+  if (quote) {
+    // The whole page stays in the question only when it is the page the text was selected on.
+    if (!context || !sameUrl(context.url, quote.url)) {
+      context = { kind: 'selection', title: quote.title, url: quote.url, text: quote.around };
+      notes.length = 0;
+    }
+    context.selection = quote.text;
+    context.quoted = true;
   }
   const untrusted = [context?.text, context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
   if (untrusted.some(looksLikeInjection)) {
@@ -1262,12 +1336,15 @@ async function send(text, { label = null, forceContext = false } = {}) {
   };
 
   if (!state.conv.messages.length) {
-    const base = label ? `${label}${context ? `: ${context.title}` : ''}` : text;
+    const base = label ? `${label}${context ? `: ${quoteOnly ? quote.text : context.title}` : ''}` : text;
     state.conv.title = base.replace(/\s+/g, ' ').slice(0, 80);
   }
   state.conv.messages.push(userMsg, asstMsg);
-  state.attachments = [];
-  renderAttachments();
+  if (!quoteOnly) {
+    state.attachments = [];
+    renderAttachments();
+    if (!label) setQuote(null);
+  }
   appendMessages(userMsg, asstMsg);
   startFollowing(userMsg);
   if (!label) $('input').value = '';
@@ -1527,6 +1604,7 @@ async function init() {
   $('btn-new').addEventListener('click', () => {
     if (state.running.size) return;
     state.conv = newConversation();
+    setQuote(null);
     renderConversation();
     $('input').focus();
   });
@@ -1635,6 +1713,7 @@ async function init() {
     if (state.settings.uiLanguage !== getLang()) {
       setLang(state.settings.uiLanguage);
       applyI18n();
+      setQuote(state.quote);
       renderConversation(false);
       updateSendButton();
     }
@@ -1646,7 +1725,7 @@ async function init() {
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.vault) refreshLockState();
-    if (area === 'session' && changes.vaultKey) refreshLockState();
+    if (area === 'session' && changes.vaultKey) refreshLockState().then((ok) => ok && runQueuedSelection());
   });
 
   // Warm the model cache so the pill can show names and prices.
@@ -1660,6 +1739,8 @@ async function init() {
   // Load Windows voices for read-aloud.
   speechSynthesis.getVoices();
   speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+
+  chrome.windows.getCurrent().then((win) => onSelectionRequest(win.id, runSelection));
 
   // Locked keys: start in the password field; after a successful unlock doUnlock() focuses the input.
   // With Windows Hello / Touch ID turned on, ask for it right away.

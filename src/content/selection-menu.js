@@ -41,6 +41,13 @@
     .bar button + button::before {
       content: ''; position: absolute; left: -5px; top: 20%; height: 60%; width: 1px; background: rgb(128 128 128 / 40%);
     }
+    .ask { align-items: flex-end; gap: 4px; width: 340px; max-width: calc(100vw - 16px); }
+    textarea {
+      all: unset; flex: 1; box-sizing: border-box; padding: 5px 9px; max-height: 120px; overflow-y: auto;
+      white-space: pre-wrap; overflow-wrap: anywhere; field-sizing: content; cursor: text;
+    }
+    textarea::placeholder { color: inherit; opacity: .55; }
+    .ask button { background: #f29d12; color: #1f2a3c; }
     .note { padding: 5px 9px; max-width: 280px; }
     @media (prefers-color-scheme: dark) {
       .menu { color: #e6e7ea; background: #22232c; border-color: #383b41; box-shadow: 0 4px 16px rgb(0 0 0 / 45%); }
@@ -50,6 +57,7 @@
   let host = null;
   let selectedNode = null; // where the selection is, to notice when that part of the page scrolls
   let selectionChanged = false;
+  let asking = false; // a question is being written in the menu
   let turn = 0; // drops answers that arrive after the menu was closed or another text was selected
 
   const inMenu = (e) => !!host && e.composedPath().includes(host);
@@ -58,6 +66,7 @@
     turn++;
     host?.remove();
     host = null;
+    asking = false;
   }
 
   function remove() {
@@ -173,7 +182,9 @@
       menu.append(more);
     }
     // Keeps the text selected while the menu is clicked.
-    wrap.addEventListener('mousedown', (e) => e.preventDefault());
+    wrap.addEventListener('mousedown', (e) => e.target.tagName !== 'TEXTAREA' && e.preventDefault());
+    // Typing a question must not trigger the page's keyboard shortcuts.
+    for (const type of ['keydown', 'keypress', 'keyup']) wrap.addEventListener(type, (e) => e.stopPropagation());
     wrap.append(menu);
     root.append(wrap);
     document.documentElement.append(host);
@@ -181,18 +192,47 @@
   }
 
   async function run(action, menu, x, y) {
-    if (orphaned()) return;
     const text = selectedText().slice(0, MAX_TEXT);
     if (!text) return hide();
-    const around = textAround(text);
+    await handOver({ action, text, around: textAround(text) }, menu, x, y);
+  }
+
+  /** The question is written here when the browser keeps the keyboard on the page. */
+  function askHere(request, reply, menu, x, y) {
+    asking = true;
+    menu.className = 'menu ask';
+    const field = document.createElement('textarea');
+    field.rows = 1;
+    field.placeholder = reply.ask;
+    field.setAttribute('aria-label', reply.ask);
+    const submit = () => {
+      const question = field.value.trim();
+      if (question) handOver({ ...request, question }, menu, x, y);
+    };
+    field.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.isTrusted) return;
+      e.preventDefault();
+      submit();
+    });
+    const send = menuButton('↑', submit);
+    send.title = reply.send;
+    send.setAttribute('aria-label', reply.send);
+    menu.replaceChildren(field, send);
+    place(menu, x, y);
+    field.focus({ preventScroll: true });
+  }
+
+  async function handOver(request, menu, x, y) {
+    if (orphaned()) return;
     const mine = turn;
     let reply = null;
     try {
-      reply = await chrome.runtime.sendMessage({ type: 'selection-action', action, text, around });
+      reply = await chrome.runtime.sendMessage({ type: 'selection-action', ...request });
     } catch {
       /* handled below as a reply that says nothing */
     }
     if (mine !== turn) return;
+    if (reply?.ask) return askHere(request, reply, menu, x, y);
     if (!reply?.note) return hide();
     menu.textContent = '';
     const note = document.createElement('div');
@@ -235,14 +275,14 @@
   }
 
   function onScroll(e) {
-    if (host && e.target.contains?.(selectedNode)) hide();
+    if (host && !asking && e.target.contains?.(selectedNode)) hide();
   }
 
   const LISTENERS = [
     [window, 'mousedown', onMouseDown],
     [window, 'mouseup', onMouseUp],
     [window, 'scroll', onScroll],
-    [window, 'resize', hide],
+    [window, 'resize', () => asking || hide()],
     [window, 'keydown', (e) => e.key === 'Escape' && hide()],
     [document, 'selectionchange', () => (selectionChanged = true)],
   ];

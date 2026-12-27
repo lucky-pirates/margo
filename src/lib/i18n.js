@@ -190,7 +190,6 @@ const SK = {
   'Turn off': 'Vypnúť',
   'Models in the panel': 'Modely v paneli',
   'Add or remove models': 'Pridať alebo odobrať modely',
-  Advanced: 'Pokročilé',
   'Click a button to edit it. The switch shows or hides it in the panel.':
     'Kliknutím tlačidlo upravíš. Prepínač ho v paneli zobrazí alebo skryje.',
   'only on YouTube': 'len na YouTube',

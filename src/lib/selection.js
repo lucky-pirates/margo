@@ -1,26 +1,18 @@
-// The selection menu: its actions, and handing the selected text over from the page to the side panel.
+// The menu under selected text, and handing the selected text over from the page to the side panel.
+// Its buttons are settings.selectionActions, all of them editable: {id, name, prompt, ask, useContext, visible, model}.
 import { t } from './i18n.js';
 
-/** Actions in the order the menu shows them. 'ask' has no prompt: the user writes the question. */
-const ACTIONS = {
-  explain: {
-    label: 'Explain',
-    prompt:
-      'Explain the selected text. If it is a word or a short phrase, say what it means in this context. If it is a longer passage, explain it simply and briefly.',
-  },
-  translate: {
-    label: 'Translate',
-    prompt:
-      'Translate the selected text into this language: {language}. Write only the translation. If the text already is in that language, just say so in one short sentence.',
-  },
-  ask: { label: 'Ask', prompt: null },
-  summarize: { label: 'Summarize', prompt: 'Summarize the selected text in a few sentences.' },
-};
+const IN_BAR = 4; // the first buttons are in the menu itself, the others in its submenu
 
-export const isSelectionAction = (action) => Object.hasOwn(ACTIONS, action);
-export const selectionLabel = (action) => t(ACTIONS[action].label);
-export const selectionPrompt = (action, language) => ACTIONS[action].prompt && t(ACTIONS[action].prompt, { language });
-export const selectionMenuItems = () => Object.keys(ACTIONS).map((action) => ({ action, label: selectionLabel(action) }));
+// A button that waits for the user's question works also without an instruction.
+const usable = (b) => b.visible !== false && b.name?.trim() && (b.prompt?.trim() || b.ask);
+
+/** What the menu shows, or null when it is turned off or has no buttons. */
+export function selectionMenu(settings) {
+  const buttons = settings.selectionActions.filter(usable).map((b) => ({ action: b.id, label: b.name }));
+  if (settings.selectionMenu === false || !buttons.length) return null;
+  return { items: buttons.slice(0, IN_BAR), rest: buttons.slice(IN_BAR), more: t('More'), edit: t('Edit buttons…') };
+}
 
 // The panel may still be opening when the user clicks, so the request waits for it in session
 // storage, one for each browser window.

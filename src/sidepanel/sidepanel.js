@@ -460,6 +460,15 @@ const sameUrl = (a, b) => !!a && !!b && a.split('#')[0] === b.split('#')[0];
 /** The page the current chat is about: the last one shared in it. */
 const chatUrl = () => state.conv.messages.findLast((m) => m.context)?.context.url;
 
+/** Tells the selection menu whether the user can type in the panel now, see background.js. */
+async function reportFocus() {
+  // A panel that has just opened gets the keyboard a moment later.
+  const until = Date.now() + (performance.now() < 3000 ? 1200 : 80);
+  while (!document.hasFocus() && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  const { id: windowId } = await chrome.windows.getCurrent();
+  chrome.runtime.sendMessage({ type: 'panel-focus', windowId, focused: document.hasFocus() }).catch(() => {});
+}
+
 /** An action from the selection menu. It waits while an answer is being written or the keys are locked. */
 async function runSelection(request) {
   const { action, around, title, url } = request;
@@ -481,7 +490,12 @@ async function runSelection(request) {
   const forceContext = button.useContext === true;
   if (button.ask) {
     setQuote({ ...quote, instruction: button.prompt.trim(), forceContext, model });
+    if (request.question) {
+      await send(request.question);
+      return;
+    }
     $('input').focus();
+    reportFocus();
     return;
   }
   await send(button.prompt, { label: button.name, forceContext, quote, model });
@@ -1374,7 +1388,8 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   }
   appendMessages(userMsg, asstMsg);
   startFollowing(userMsg);
-  if (!label) $('input').value = '';
+  // A question written on the page leaves a text prepared in the panel alone.
+  if (!label && $('input').value.trim() === text) $('input').value = '';
   autoGrow();
   await saveConversation(state.conv);
 

@@ -35,6 +35,12 @@
     .sub span { max-width: none; }
     .sub .edit { opacity: .75; }
     .sub .item + .edit { margin-top: 3px; border-top: 1px solid rgb(128 128 128 / 30%); border-radius: 0 0 7px 7px; }
+    /* Thin lines between the buttons in the row. */
+    .bar { gap: 9px; }
+    .bar button { position: relative; }
+    .bar button + button::before {
+      content: ''; position: absolute; left: -5px; top: 20%; height: 60%; width: 1px; background: rgb(128 128 128 / 40%);
+    }
     .note { padding: 5px 9px; max-width: 280px; }
     @media (prefers-color-scheme: dark) {
       .menu { color: #e6e7ea; background: #22232c; border-color: #383b41; box-shadow: 0 4px 16px rgb(0 0 0 / 45%); }
@@ -150,7 +156,7 @@
     sheet.replaceSync(CSS);
     root.adoptedStyleSheets = [sheet];
     const menu = document.createElement('div');
-    menu.className = 'menu';
+    menu.className = 'menu bar';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Margo');
     const wrap = document.createElement('div');
@@ -160,10 +166,12 @@
       run(action, menu, x, y);
     };
     for (const { action, label } of content.items) menu.append(menuButton(label, () => act(action)));
-    const more = menuButton(content.more, () => toggleSubmenu(wrap, more, content, act));
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-expanded', 'false');
-    menu.append(more);
+    if (content.rest.length) {
+      const more = menuButton(content.more, () => toggleSubmenu(wrap, more, content, act));
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      menu.append(more);
+    }
     // Keeps the text selected while the menu is clicked.
     wrap.addEventListener('mousedown', (e) => e.preventDefault());
     wrap.append(menu);

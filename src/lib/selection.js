@@ -1,5 +1,5 @@
 // The menu under selected text, and handing the selected text over from the page to the side panel.
-// Its buttons are settings.selectionActions, all of them editable: {id, name, prompt, ask, useContext, visible}.
+// Its buttons are settings.selectionActions, all of them editable: {id, name, prompt, ask, useContext, visible, model}.
 import { t } from './i18n.js';
 
 const IN_BAR = 4; // the first buttons are in the menu itself, the others in its submenu

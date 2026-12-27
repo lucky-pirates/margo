@@ -146,6 +146,34 @@ function renderFavs() {
     chip.append(price, x);
     box.append(chip);
   }
+  // Buttons choose from the same models.
+  for (const select of document.querySelectorAll('select.button-model')) fillModelSelect(select);
+}
+
+/** The model of one button: the one selected in the panel, or a model from the list on the AI and models page. */
+function modelSelect(chosen, onChange) {
+  const select = document.createElement('select');
+  select.className = 'button-model';
+  select.chosen = chosen;
+  select.addEventListener('change', () => {
+    select.chosen = select.value ? JSON.parse(select.value) : null;
+    onChange(select.chosen);
+  });
+  fillModelSelect(select);
+  return select;
+}
+
+function fillModelSelect(select) {
+  const value = (m) => JSON.stringify({ provider: m.provider, model: m.model });
+  const { chosen } = select;
+  const models = [...settings.favoriteModels];
+  // A model taken off the list meanwhile stays with its button until another one is chosen.
+  if (chosen && !models.some((m) => value(m) === value(chosen))) models.push(chosen);
+  select.replaceChildren(
+    new Option(t('The model selected in the panel'), ''),
+    ...models.map((m) => new Option(favLabel(m), value(m))),
+  );
+  select.value = chosen ? value(chosen) : '';
 }
 
 function toggleFav(provider, model) {
@@ -627,7 +655,11 @@ function renderButtons(key = 'buttons', openId = null) {
 
     const body = document.createElement('div');
     body.className = 'btn-body';
-    body.append(field(t('Button name'), name), field(t('Instruction for the AI'), prompt), foot);
+    const model = modelSelect(b.model, (chosen) => {
+      b.model = chosen;
+      save();
+    });
+    body.append(field(t('Button name'), name), field(t('Instruction for the AI'), prompt), field(t('Model'), model), foot);
     row.append(summary, body);
     box.append(row);
   });
@@ -653,6 +685,7 @@ function initButtons() {
   $('yt-button').addEventListener('change', (e) => saveSoon({ youtubeButton: e.target.checked }));
   $('yt-prompt').value = settings.youtubePrompt || '';
   $('yt-prompt').addEventListener('input', (e) => saveSoon({ youtubePrompt: e.target.value }));
+  $('yt-model').append(modelSelect(settings.youtubeModel, (youtubeModel) => saveSoon({ youtubeModel })));
   renderButtons();
   $('add-button').addEventListener('click', () => addButton('buttons', true));
   $('reset-buttons').addEventListener('click', () => {

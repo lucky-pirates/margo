@@ -136,6 +136,7 @@ const SK = {
 
   // ---- selection menu
   More: 'Viac',
+  'The model selected in the panel': 'Model vybraný v paneli',
   'Edit buttons…': 'Upraviť tlačidlá…',
   'Wait for my question before sending': 'Pred odoslaním počkať na moju otázku',
   'Show in the menu': 'Zobraziť v menu',

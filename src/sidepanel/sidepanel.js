@@ -27,6 +27,8 @@ import {
   configureProviders,
   modelKey,
   loadModelInfo as readModelInfo,
+  sameModel,
+  findModel,
   modelName as nameOf,
   modelLabel as labelOf,
 } from '../lib/providers.js';
@@ -71,12 +73,14 @@ const state = {
 
 const modelName = (provider, id) => nameOf(state.modelInfo, provider, id);
 const modelLabel = (provider, id) => labelOf(state.modelInfo, provider, id);
-/** The model OpenRouter's Auto picked for this answer, if any. */
-const autoPick = (r) => (r.model === 'openrouter/auto' && r.usage?.model && r.usage.model !== r.model ? r.usage.model : null);
-/** Label of the answering model: "Auto → picked model" for Auto. */
+/** The model that really answered, when it is not the one asked for: Auto's pick, an alias or a fallback. */
+const realModel = (r) => (r.usage?.model && !sameModel(r.provider, r.model, r.usage.model) ? r.usage.model : null);
+/** Label of an answer; always names the model that really answered: "Auto → picked model". */
 const answerLabel = (r, name = modelLabel) => {
-  const pick = autoPick(r);
-  return pick ? `Auto → ${modelName(r.provider, pick)}` : name(r.provider, r.model);
+  const real = realModel(r);
+  if (!real) return name(r.provider, r.model);
+  const asked = r.model === 'openrouter/auto' ? 'Auto' : modelName(r.provider, r.model);
+  return `${asked} → ${name(r.provider, real)}`;
 };
 
 function el(tag, attrs = {}, ...children) {
@@ -281,7 +285,7 @@ async function renderQuickButtons() {
       {
         class: 'yt',
         title: t('Reads the video subtitles (turns them on for a moment and off again) and summarizes the content'),
-        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true }),
+        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true, model: state.settings.youtubeModel }),
       },
       t('Summarize video'),
     );
@@ -299,7 +303,7 @@ async function renderQuickButtons() {
         'button',
         {
           title: b.prompt,
-          onclick: () => send(b.prompt, { label: b.name, forceContext: b.useContext !== false }),
+          onclick: () => send(b.prompt, { label: b.name, forceContext: b.useContext !== false, model: b.model }),
         },
         b.name,
       ),
@@ -345,13 +349,13 @@ function renderToggles() {
 
 // ---------------------------------------------------------------- lock state
 
-function providersInUse() {
-  return [...new Set(state.settings.selectedModels.map((m) => m.provider))];
-}
+/** The model set for a button, or null when it uses the one selected in the panel. */
+const ownModel = (m) => (m?.model && PROVIDERS[m.provider] ? { provider: m.provider, model: m.model } : null);
 
-async function refreshLockState() {
+/** `model` = the button's own model, when it is not the one selected in the panel. */
+async function refreshLockState(model = null) {
   const status = await vaultStatus();
-  const needsKey = providersInUse().some((p) => PROVIDERS[p]?.needsKey);
+  const needsKey = !!PROVIDERS[(model || state.settings.selectedModels[0]).provider]?.needsKey;
   const passwordLocked = status.exists && status.mode === 'password' && !status.unlocked;
   // After locking by hand the password prompt shows even when the current model needs no key.
   if (!passwordLocked) state.lockedByHand = false;
@@ -458,14 +462,15 @@ const chatUrl = () => state.conv.messages.findLast((m) => m.context)?.context.ur
 
 /** An action from the selection menu. It waits while an answer is being written or the keys are locked. */
 async function runSelection(request) {
-  if (state.running.size || !(await refreshLockState())) {
+  const { action, around, title, url } = request;
+  const button = state.settings.selectionActions.find((b) => b.id === action);
+  if (!button) return;
+  const model = ownModel(button.model);
+  if (state.running.size || !(await refreshLockState(model))) {
     state.selectionQueue = request;
     return;
   }
   state.selectionQueue = null;
-  const { action, around, title, url } = request;
-  const button = state.settings.selectionActions.find((b) => b.id === action);
-  if (!button) return;
   const quote = { text: request.text.slice(0, state.settings.maxContextChars), around, title, url };
   // One page, one chat: text from another page starts a new one.
   if (state.conv.messages.length && !sameUrl(chatUrl(), url)) {
@@ -475,11 +480,11 @@ async function runSelection(request) {
   $('history').classList.add('hidden');
   const forceContext = button.useContext === true;
   if (button.ask) {
-    setQuote({ ...quote, instruction: button.prompt.trim(), forceContext });
+    setQuote({ ...quote, instruction: button.prompt.trim(), forceContext, model });
     $('input').focus();
     return;
   }
-  await send(button.prompt, { label: button.name, forceContext, quote });
+  await send(button.prompt, { label: button.name, forceContext, quote, model });
 }
 
 function runQueuedSelection() {
@@ -1018,24 +1023,25 @@ function downloadCode(text, lang, index) {
 }
 
 function renderResponseFoot(msg, r) {
-  const pick = autoPick(r);
-  // Auto has no price of its own: the picked model's prices split the bill into tokens and search.
-  const info = state.modelInfo[modelKey(r.provider, pick || r.model)];
-  const full = [answerLabel(r)];
+  // The prices are those of the model that really answered (Auto has none of its own).
+  const info = findModel(state.modelInfo, r.provider, realModel(r) || r.model);
+  const full = [answerLabel(r), formatPrice(info)];
   const short = [answerLabel(r, modelName)];
-  if (pick && info) full.push(formatPrice(info));
+  let price = null;
   if (r.usage && (r.usage.input || r.usage.output)) {
     full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
-    const c = costOf(info, r.usage);
+    // A stopped answer has no final token count, so its price is known only when the provider billed it.
+    const c = r.status === 'done' || r.usage.cost != null ? costOf(info, r.usage) : null;
     if (c != null) {
       // Anything above the token price is web search (or other fees the provider billed).
       const tokens = tokenCostOf(info, r.usage);
       const extra = tokens != null ? c - tokens : 0;
       full.push(extra > 0.0001 ? t('{cost} (of which web search {search})', { cost: formatCost(c), search: formatCost(extra) }) : formatCost(c));
-      short.push(formatCost(c));
+      price = formatCost(c);
     }
   }
   const busy = r.status === 'streaming';
+  if (!busy && r.content) short.push(price || t('price unknown'));
   const actions = el(
     'div',
     { class: `resp-foot actions${state.speaking === r.id ? ' keep' : ''}` },
@@ -1214,6 +1220,7 @@ async function runResponse(msg, r, index) {
   r.usage = null;
   updateSendButton();
   scheduleRender(msg);
+  const usage = { input: 0, output: 0 };
   try {
     const keys = (await getKeys()) || {};
     const nonce = newNonce(); // new for every request, so page text cannot guess the closing tag
@@ -1229,7 +1236,8 @@ async function runResponse(msg, r, index) {
       await addWebDigest(messages, question, keys, nonce, r, msg, ctrl.signal);
     }
     const started = Date.now();
-    const { usage } = await streamChat({
+    await streamChat({
+      usage,
       provider: r.provider,
       model: r.model,
       system: systemPrompt(nonce),
@@ -1257,12 +1265,17 @@ async function runResponse(msg, r, index) {
       },
     });
     r.usage = r.searchCost ? { ...usage, extraCost: r.searchCost } : usage;
+    if (usage.cost == null && !findModel(state.modelInfo, r.provider, usage.model || r.model)) {
+      // No price list of this provider on this computer yet.
+      await listModels(r.provider, keys[r.provider], state.settings).then(loadModelInfo).catch(() => {});
+    }
     r.status = 'done';
     // Not while the user is dictating: the microphone would pick the voice up.
     const dictating = state.recognition || state.transcribing;
     if (state.settings.autoSpeak && !dictating && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
   } catch (err) {
     r.status = 'error';
+    if (r.content) r.usage = usage;
     r.error = err.name === 'AbortError' ? t('Stopped.') : err.message;
   } finally {
     state.running.delete(r.id);
@@ -1277,25 +1290,29 @@ async function runResponse(msg, r, index) {
 /**
  * `quote` is the text selected on a page for a selection menu action. Such an action sends only that
  * text: the whole page only with `forceContext`, and never the files or the quote prepared for the next question.
+ * `model` is the button's own model; without it the one selected in the panel answers.
  */
-async function send(text, { label = null, forceContext = false, quote = null } = {}) {
+async function send(text, { label = null, forceContext = false, quote = null, model = null } = {}) {
   text = text.trim();
   const quoteOnly = !!quote;
   if (!quoteOnly && !label && state.quote) {
     quote = state.quote;
     forceContext ||= quote.forceContext;
+    model = quote.model;
   }
+  model = ownModel(model);
   const attachments = quoteOnly ? [] : state.attachments;
   if ((!text && !attachments.length) || state.running.size) return;
-  if (otherModelAnswer()) {
+  if (!model && otherModelAnswer()) {
     // Ask first which model should answer; the question is sent after the choice.
     state.pendingSend = [text, { label, forceContext, quote: quoteOnly ? quote : null }];
     renderModelHint();
     return;
   }
+  const answering = model || state.settings.selectedModels[0];
   if (!text) text = t('Look at the attached files.');
   if (state.recognition) state.recognition.stop();
-  if (!(await refreshLockState())) {
+  if (!(await refreshLockState(model))) {
     $('unlock-password').focus();
     return;
   }
@@ -1328,9 +1345,8 @@ async function send(text, { label = null, forceContext = false, quote = null } =
     notes.push(t('⚠ The page or file contains text that tries to give instructions to AI. Margo passes it to the model as data only, but check the answer carefully.'));
   }
     if (attachments.some((a) => a.kind === 'pdf')) {
-    const noPdf = providersInUse().filter((p) => !PDF_PROVIDERS.has(p));
-    if (noPdf.length) {
-      notes.push(t('PDF files cannot be sent to {names}; they are skipped there.', { names: noPdf.map((p) => PROVIDERS[p].name).join(', ') }));
+    if (!PDF_PROVIDERS.has(answering.provider)) {
+      notes.push(t('PDF files cannot be sent to {names}; they are skipped there.', { names: PROVIDERS[answering.provider].name }));
     }
   }
 
@@ -1343,13 +1359,7 @@ async function send(text, { label = null, forceContext = false, quote = null } =
     reasoning: !!state.settings.reasoning,
     webSearch: state.settings.webSearch !== false,
     active: 0,
-    responses: state.settings.selectedModels.slice(0, 1).map((m) => ({
-      id: newId('r'),
-      provider: m.provider,
-      model: m.model,
-      content: '',
-      status: 'streaming',
-    })),
+    responses: [{ id: newId('r'), provider: answering.provider, model: answering.model, content: '', status: 'streaming' }],
   };
 
   if (!state.conv.messages.length) {

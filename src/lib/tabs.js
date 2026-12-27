@@ -57,7 +57,7 @@ export function shareLimit(lengths, max) {
 
 /**
  * Reads the picked tabs. Together they get the length limit of one page.
- * Returns { pages: [{kind, title, url, text}], notes: [text for the user], failed: number }.
+ * Returns { pages: [{kind, title, url, text}] (a video also duration, timed), notes: [text for the user], failed: number }.
  */
 export async function readTabs(picked, { maxChars, language }) {
   const results = await Promise.allSettled(picked.map((tab) => withTimeout(readTab(tab.id, { maxChars, language }))));
@@ -68,9 +68,9 @@ export async function readTabs(picked, { maxChars, language }) {
       notes.push(t('Could not read the tab “{title}”: {error}.', { title: picked[i].title, error: res.reason.message.replace(/\.$/, '') }));
       return;
     }
-    const { kind, title, url, text, note } = res.value;
+    const { kind, title, url, text, note, duration, timed } = res.value;
     if (note) notes.push(`${title}: ${note}`);
-    pages.push({ kind, title, url, text });
+    pages.push({ kind, title, url, text, ...(kind === 'youtube' && { duration, timed }) });
   });
   const limit = shareLimit(pages.map((p) => p.text.length), maxChars);
   if (pages.some((p) => p.text.length > limit)) {

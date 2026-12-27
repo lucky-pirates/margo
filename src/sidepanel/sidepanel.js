@@ -39,6 +39,7 @@ import { listTabs, readTabs } from '../lib/tabs.js';
 import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
+import { TIMES_RULE, linkTimes, onTimeClick, jumpToTime, videoIdOf } from '../lib/video-times.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
 import { onSelectionRequest } from '../lib/selection.js';
 import { $, today, downloadText } from '../ui/dom.js';
@@ -557,6 +558,11 @@ const sameUrl = (a, b) => !!a && !!b && a.split('#')[0] === b.split('#')[0];
 /** Pages a question was sent with: the open one, or the picked tabs. */
 const pagesOf = (m) => [m.context, ...(m.tabs || [])].filter(Boolean);
 
+const onlyVideo = (pages) => {
+  const videos = pages.filter((p) => p.kind === 'youtube');
+  return videos.length === 1 ? videos[0] : null;
+};
+
 /** Whether the current chat is about this page: it is among the last ones shared in it. */
 const chatIsAbout = (url) => {
   const last = state.conv.messages.findLast((m) => pagesOf(m).length);
@@ -916,6 +922,7 @@ function plainText(md) {
     .replace(/```[\s\S]*?```/g, ` (${t('code sample')}) `)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\d{1,3}:\d{2}[\d:\s,;–—-]*\]/g, ' ') // times in a video
     .replace(URL_RE, ' ')
     .replace(PATH_RE, ' ')
     .replace(LONG_FILE_RE, ' ')
@@ -1033,6 +1040,22 @@ function fillAssistant(node, msg) {
   node.append(renderResponseFoot(msg, r));
 }
 
+/**
+ * The video an answer is about: from the question before it, or from the last one that shared a page.
+ * With several videos in one question a time could belong to any of them, so there is none.
+ */
+function videoFor(msg) {
+  const msgs = state.conv.messages;
+  for (let i = msgs.indexOf(msg) - 1; i >= 0; i--) {
+    const pages = pagesOf(msgs[i]).filter((p) => p.kind !== 'selection');
+    if (!pages.length) continue;
+    const video = onlyVideo(pages);
+    const id = video && videoIdOf(video.url);
+    return id ? { id, duration: video.duration } : null;
+  }
+  return null;
+}
+
 function fillResponseBody(body, msg, r) {
   body.textContent = '';
   if (msg.note) body.append(el('div', { class: 'resp-note' }, msg.note));
@@ -1066,6 +1089,8 @@ function fillResponseBody(body, msg, r) {
   }
   const content = el('div');
   content.innerHTML = renderMarkdown(r.content);
+  const video = videoFor(msg);
+  if (video) linkTimes(content, video);
   body.append(...content.childNodes);
   if (r.sources?.length) {
     body.append(
@@ -1237,6 +1262,8 @@ function userText(msg, full, nonce) {
     parts.push(...msg.tabs.map(pageText));
     if (msg.tabsFailed) parts.push(`(Picked tabs that could not be read: ${msg.tabsFailed}. Say that they are missing.)`);
   }
+  const video = onlyVideo(pagesOf(msg));
+  if (video?.timed && full.has(video)) parts.push(TIMES_RULE);
   if (msg.instruction) parts.push(msg.instruction);
   parts.push(msg.content);
   return parts.join('\n\n');
@@ -1434,6 +1461,7 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
     try {
       const ctx = await getPageContext(reading);
       context = { kind: ctx.kind, title: ctx.title, url: ctx.url, text: ctx.text, selection: ctx.selection };
+      if (ctx.kind === 'youtube') Object.assign(context, { duration: ctx.duration, timed: ctx.timed });
       if (ctx.note) notes.push(ctx.note);
     } catch (err) {
       notes.push(t('Could not read the page content: {error}', { error: err.message }));
@@ -1831,6 +1859,10 @@ async function init() {
     if (!state.settings.autoSpeak) stopSpeaking();
     renderToggles();
   });
+
+  onTimeClick($('messages'), (videoId, seconds) =>
+    jumpToTime(videoId, seconds).catch((err) => toast(t('Could not jump in the video: {error}', { error: err.message }))),
+  );
 
   $('btn-attach').addEventListener('click', () => $('file-input').click());
   $('file-input').addEventListener('change', (e) => {

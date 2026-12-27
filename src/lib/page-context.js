@@ -54,20 +54,46 @@ async function extractYouTube(preferredLang) {
     title: details.title || document.title,
     channel: details.author || '',
     description: (details.shortDescription || '').slice(0, 3000),
+    duration: Number(details.lengthSeconds) || 0,
     transcript: '',
+    timed: false, // the transcript has times
     language: '',
     source: '',
+  };
+
+  // Subtitles come in pieces of a few seconds. They are joined into lines of about 15 seconds,
+  // each with its start time, so the times take little space: "[12:34] text".
+  const formatTime = (seconds) => {
+    const two = (n) => String(n).padStart(2, '0');
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    return h ? `${h}:${two(m)}:${two(seconds % 60)}` : `${m}:${two(seconds % 60)}`;
+  };
+  const joinPieces = (pieces) => {
+    const lines = [];
+    let start = null;
+    for (const p of pieces) {
+      const text = p.text.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      if (!lines.length || (p.seconds !== null && (start === null || p.seconds - start >= 15))) {
+        start = p.seconds;
+        lines.push(start === null ? text : `[${formatTime(start)}] ${text}`);
+      } else {
+        lines[lines.length - 1] += ` ${text}`;
+      }
+    }
+    return lines.join('\n');
   };
 
   const parseJson3 = (raw) => {
     try {
       const j = JSON.parse(raw);
-      return (j.events || [])
-        .map((e) => (e.segs || []).map((s) => s.utf8).join(''))
-        .filter((s) => s && s.trim())
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+      return joinPieces(
+        (j.events || []).map((e) => ({
+          seconds: Math.floor((e.tStartMs || 0) / 1000),
+          text: (e.segs || []).map((s) => s.utf8 || '').join(''),
+        })),
+      );
     } catch {
       return '';
     }
@@ -96,6 +122,7 @@ async function extractYouTube(preferredLang) {
         result.transcript = text;
         result.language = pick.languageCode;
         result.source = 'timedtext';
+        result.timed = true;
         return result;
       }
     } catch {
@@ -129,6 +156,7 @@ async function extractYouTube(preferredLang) {
           result.transcript = text;
           result.language = new URL(url).searchParams.get('lang') || '';
           result.source = 'player';
+          result.timed = true;
           return result;
         }
       } catch {
@@ -143,9 +171,13 @@ async function extractYouTube(preferredLang) {
     Array.from(document.querySelectorAll(segSelector))
       .map((el) => {
         const t = el.querySelector('.segment-text, yt-formatted-string, span[role="text"]') || el;
-        return (t.innerText || '').replace(/^\s*\d{1,2}:\d{2}(:\d{2})?\s*/, '').trim();
+        const time = (el.innerText || '').match(/^\s*(\d{1,3}(?::\d{2}){1,2})(?!\d)/)?.[1];
+        return {
+          seconds: time ? time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0) : null,
+          text: (t.innerText || '').replace(/^\s*\d{1,3}:\d{2}(:\d{2})?\s*/, '').trim(),
+        };
       })
-      .filter(Boolean);
+      .filter((s) => s.text);
 
   let openedPanel = false;
   if (!readSegments().length) {
@@ -171,7 +203,8 @@ async function extractYouTube(preferredLang) {
     if (close) close.click();
   }
   if (segs.length) {
-    result.transcript = segs.join(' ').replace(/\s+/g, ' ').trim();
+    result.transcript = joinPieces(segs);
+    result.timed = segs.some((s) => s.seconds !== null);
     result.source = 'panel';
   }
   return result;
@@ -193,7 +226,7 @@ export function isYouTubeVideo(url) {
 
 /**
  * Reads `tab`, or the active one.
- * Returns {title, url, text, selection, kind: 'page'|'youtube', note?} or throws with a readable message.
+ * Returns {title, url, text, selection, kind: 'page'|'youtube', note?} (a video also {duration, timed}) or throws with a readable message.
  */
 export async function getPageContext({ maxChars = 100000, language = 'sk', tab = null } = {}) {
   tab ||= await getActiveTab();
@@ -225,6 +258,8 @@ export async function getPageContext({ maxChars = 100000, language = 'sk', tab =
       url: tab.url,
       selection: page.selection,
       text: parts.join('\n\n'),
+      duration: yt.duration,
+      timed: yt.timed,
       note: yt.transcript ? null : t('Could not load the video subtitles, using only the video description.'),
     };
   }

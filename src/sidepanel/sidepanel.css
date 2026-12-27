@@ -721,6 +721,7 @@ body {
 }
 
 .bar-btn {
+  flex: none;
   border: none;
   background: transparent;
   width: 32px;
@@ -761,6 +762,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  /* In a narrow panel the model name gets shorter, so the bar never runs off the edge. */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 55%;
   padding: 4px 8px 4px 5px;
   border-radius: 999px;
@@ -1329,4 +1333,11 @@ body {
 
 .msg-quote {
   margin-bottom: 4px;
+}
+
+/* In a narrow panel the icon alone stands for "This page", so the model name has room. */
+@media (max-width: 420px) {
+  #ctx-label {
+    display: none;
+  }
 }

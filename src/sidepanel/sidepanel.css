@@ -1142,17 +1142,6 @@ body {
   fill: rgba(242, 157, 18, 0.35);
 }
 
-/* Lips icon for reading answers aloud: a little wider than the other icons, close to the bulb. */
-.speak-toggle {
-  margin-left: -5px;
-}
-
-.speak-toggle .ico {
-  width: 20px;
-  height: 15px;
-  stroke-width: 1.2;
-}
-
 .bulb-btn.on:hover {
   color: #f29d12;
 }

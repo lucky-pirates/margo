@@ -301,6 +301,16 @@ export async function syncHistory() {
   const { conversations } = await chrome.storage.local.get('conversations');
   const merged = await syncWithFolder(conversations || []);
   if (!merged) return false;
-  await chrome.storage.local.set({ conversations: merged });
+  // Reading the folder takes a while: keep chats saved, and leave out chats deleted, in the meantime.
+  const before = new Map((conversations || []).map((c) => [c.id, c.updated]));
+  const now = new Map(((await chrome.storage.local.get('conversations')).conversations || []).map((c) => [c.id, c]));
+  const result = merged.filter((c) => now.has(c.id) || !before.has(c.id));
+  for (const c of now.values()) {
+    if (before.get(c.id) === c.updated) continue;
+    const i = result.findIndex((x) => x.id === c.id);
+    if (i < 0) result.push(c);
+    else if (c.updated > result[i].updated) result[i] = c;
+  }
+  await chrome.storage.local.set({ conversations: result });
   return true;
 }

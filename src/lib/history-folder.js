@@ -58,10 +58,30 @@ export async function writeToFolder(conv) {
   if (dir) await writeJson(dir, fileName(conv.id), conv);
 }
 
+// Deletions the folder does not know about yet: { chat id: time of deletion }. The browser often forgets the
+// folder permission, and without this list the next sync would bring the deleted chats back.
+const PENDING = 'pendingDeletions';
+
+const pendingDeletions = async () => (await chrome.storage.local.get(PENDING))[PENDING] || {};
+
+const deletedMarker = (id, updated) => ({ id, deleted: true, updated });
+
+async function writeDeletions(dir, deletions) {
+  for (const [id, time] of Object.entries(deletions)) {
+    await writeJson(dir, fileName(id), deletedMarker(id, time));
+    const left = await pendingDeletions();
+    delete left[id];
+    await chrome.storage.local.set({ [PENDING]: left });
+  }
+}
+
 export async function markDeletedInFolder(ids) {
+  if (!(await getFolder())) return;
+  const now = Date.now();
+  const deletions = Object.fromEntries(ids.map((id) => [id, now]));
+  await chrome.storage.local.set({ [PENDING]: { ...(await pendingDeletions()), ...deletions } });
   const dir = await usableFolder();
-  if (!dir) return;
-  for (const id of ids) await writeJson(dir, fileName(id), { id, deleted: true, updated: Date.now() });
+  if (dir) await writeDeletions(dir, deletions);
 }
 
 /**
@@ -72,21 +92,35 @@ export async function syncWithFolder(localList) {
   const dir = await usableFolder();
   if (!dir) return null;
   const remote = new Map();
+  const unreadable = new Set();
   for await (const [name, entry] of dir.entries()) {
     if (entry.kind !== 'file' || !name.endsWith('.json')) continue;
     try {
       const data = JSON.parse(await (await entry.getFile()).text());
-      if (data && typeof data.id === 'string' && typeof data.updated === 'number') remote.set(data.id, data);
+      if (data && typeof data.id === 'string' && typeof data.updated === 'number') {
+        // OneDrive keeps both versions as "<id>-<computer>.json" after a conflict: the newer one counts.
+        if (!(remote.get(data.id)?.updated >= data.updated)) remote.set(data.id, data);
+      }
     } catch {
-      // not a Margo file or half-written by the sync client: skip it this time
+      // not a Margo file, half-written or not downloaded yet by the sync client: skip it this time
+      unreadable.add(name);
     }
   }
+  // Chats deleted here while the folder was not available, unless another computer continued them later.
+  const deletions = await pendingDeletions();
+  for (const [id, time] of Object.entries(deletions)) {
+    if (remote.get(id)?.updated > time) delete deletions[id];
+    else remote.set(id, deletedMarker(id, time));
+  }
+  await chrome.storage.local.set({ [PENDING]: deletions });
+  await writeDeletions(dir, deletions);
   const merged = new Map();
   for (const c of localList) {
     const r = remote.get(c.id);
     if (!r || c.updated > r.updated) {
       merged.set(c.id, c);
-      await writeJson(dir, fileName(c.id), c);
+      // A file that could not be read may hold a newer version: leave it alone.
+      if (!unreadable.has(fileName(c.id))) await writeJson(dir, fileName(c.id), c);
     } else if (!r.deleted) {
       merged.set(c.id, r);
     }

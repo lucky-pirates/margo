@@ -463,6 +463,7 @@ async function toggleAiDictation(engine) {
     state.recognition.stop();
     return;
   }
+  stopSpeaking();
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -531,6 +532,7 @@ async function toggleDictation() {
     state.recognition.stop();
     return;
   }
+  stopSpeaking();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     toast(t('This browser does not support dictation.'));
@@ -764,13 +766,20 @@ function plainText(md) {
     .trim();
 }
 
-function speak(id, text) {
-  const synth = window.speechSynthesis;
-  const wasThis = state.speaking === id;
-  synth.cancel();
+/** Stops reading aloud at once, whichever engine is speaking (or still preparing the audio). */
+function stopSpeaking() {
+  window.speechSynthesis.cancel();
   state.aiSpeechStop?.();
   state.aiSpeechStop = null;
   state.speaking = null;
+  refreshSpeakButtons();
+}
+
+/** Reads the text aloud; when this text is already being read, stops it. */
+function speak(id, text) {
+  const synth = window.speechSynthesis;
+  const wasThis = state.speaking === id;
+  stopSpeaking();
   const engine = state.settings.ttsEngine || 'browser';
   if (!wasThis && text && engine !== 'browser') {
     state.speaking = id;
@@ -1189,7 +1198,9 @@ async function runResponse(msg, r, index) {
     });
     r.usage = r.searchCost ? { ...usage, extraCost: r.searchCost } : usage;
     r.status = 'done';
-    if (state.settings.autoSpeak && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
+    // Not while the user is dictating: the microphone would pick the voice up.
+    const dictating = state.recognition || state.transcribing;
+    if (state.settings.autoSpeak && !dictating && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
   } catch (err) {
     r.status = 'error';
     r.error = err.name === 'AbortError' ? t('Stopped.') : err.message;
@@ -1405,8 +1416,19 @@ async function syncHistoryFolder() {
   const folder = await getFolder();
   const access = folder ? await folderAccess(folder) : 'denied';
   $('history-folder-allow').classList.toggle('hidden', access !== 'prompt');
-  if (access === 'granted' && (await syncHistory().catch(() => false)) && !$('history').classList.contains('hidden')) {
-    await renderHistory();
+  if (access !== 'granted' || !(await syncHistory().catch(() => false))) return;
+  await refreshOpenConversation();
+  if (!$('history').classList.contains('hidden')) await renderHistory();
+}
+
+/** The open chat may have been continued on another computer: show that version, so the next save keeps it. */
+async function refreshOpenConversation() {
+  if (state.running.size) return;
+  const open = state.conv;
+  const stored = await getConversation(open.id);
+  if (stored && stored.updated > open.updated && state.conv === open && !state.running.size) {
+    state.conv = stored;
+    renderConversation();
   }
 }
 
@@ -1554,7 +1576,7 @@ async function init() {
   });
   $('btn-autospeak').addEventListener('click', async () => {
     state.settings = await saveSettings({ autoSpeak: !state.settings.autoSpeak });
-    if (!state.settings.autoSpeak && state.speaking) speak(state.speaking, ''); // turning it off stops reading
+    if (!state.settings.autoSpeak) stopSpeaking();
     renderToggles();
   });
 

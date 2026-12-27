@@ -470,10 +470,13 @@ details.provider[open] > summary::before {
   margin-bottom: 8px;
 }
 
+/* Info box at the top of the General page */
 .about-box {
-  padding: 0 4px;
-  font-size: 13.5px;
-  color: var(--fg2);
+  padding: 14px 20px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(242, 157, 18, 0.35);
+  border-radius: var(--radius);
+  background: rgba(242, 157, 18, 0.08);
 }
 
 .about-box p {
@@ -482,10 +485,6 @@ details.provider[open] > summary::before {
 
 .about-box p + p {
   margin-top: 6px;
-}
-
-.about-box strong {
-  color: var(--fg);
 }
 
 .start-box {

@@ -17,7 +17,8 @@ import {
   REASONING_PROVIDERS,
   listModels,
   formatPrice,
-  costOf,
+  answerCost,
+  formatCost,
   tokenCostOf,
   streamChat,
   asksForSearch,
@@ -32,6 +33,17 @@ import {
   modelName as nameOf,
   modelLabel as labelOf,
 } from '../lib/providers.js';
+import {
+  loadSpending,
+  recordAnswer,
+  onSpendingChanged,
+  sumSpending,
+  spendingWarning,
+  hideWarning,
+  formatSum,
+  dayKey,
+  monthKey,
+} from '../lib/spending.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { languageName } from '../lib/languages.js';
 import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-context.js';
@@ -58,6 +70,7 @@ const PROVIDER_COLORS = {
 const state = {
   settings: null,
   conv: null,
+  spending: null, // what the answers cost, see spending.js
   modelInfo: {}, // "provider|id" -> model info from cache
   running: new Map(), // response id -> AbortController
   attachments: [], // pending attachments for the next message
@@ -117,14 +130,6 @@ async function loadModelInfo() {
   state.modelInfo = await readModelInfo();
 }
 
-function formatCost(usd) {
-  if (usd == null) return '';
-  if (usd === 0) return t('free');
-  if (usd < 0.0001) return '<$0.0001';
-  if (usd < 0.01) return `$${usd.toPrecision(2)}`;
-  return `$${usd.toFixed(3)}`;
-}
-
 // ---------------------------------------------------------------- model pill + picker
 
 function applyFontSize() {
@@ -180,6 +185,36 @@ function renderModelHint() {
     el('button', { class: 'hint-keep', onclick: () => go(false) }, t('Keep {model}', { model: modelName(m.provider, m.model) })),
   );
   box.querySelector('.hint-switch').focus();
+}
+
+const openSpending = () => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#spending') });
+
+/** Today's and this month's total at the bottom of the history, and the warning near or over a limit. */
+function renderSpending() {
+  if (!state.spending) return;
+  const total = (period) => formatSum(sumSpending(state.spending, period).usd);
+  $('history-spending').textContent = t('Spent today: {day} · this month: {month}', { day: total(dayKey()), month: total(monthKey()) });
+  $('history-spending').title = t('Show spending');
+
+  const box = $('spend-note');
+  const w = spendingWarning(state.spending, state.settings);
+  box.classList.toggle('hidden', !w);
+  box.textContent = '';
+  if (!w) return;
+  const vars = { spent: formatSum(w.usd), limit: `$${w.limit}` };
+  const text =
+    w.period === 'day'
+      ? w.over
+        ? t('Daily limit reached. Spent today: {spent}, limit: {limit}.', vars)
+        : t('Close to the daily limit. Spent today: {spent}, limit: {limit}.', vars)
+      : w.over
+        ? t('Monthly limit reached. Spent this month: {spent}, limit: {limit}.', vars)
+        : t('Close to the monthly limit. Spent this month: {spent}, limit: {limit}.', vars);
+  box.append(
+    el('span', { class: 'hint-text' }, text),
+    el('button', { class: 'hint-keep', onclick: openSpending }, t('Show spending')),
+    el('button', { class: 'hint-keep', onclick: () => hideWarning(w.key) }, t('Hide')),
+  );
 }
 
 /** mode 'select' changes the chat model; mode 'compare' answers message `msg` again with another model. */
@@ -387,6 +422,7 @@ async function renderQuickButtons() {
 async function renderContextToggle() {
   const btn = $('btn-context');
   const picked = state.tabs;
+  btn.classList.toggle('picked', picked.length > 0);
   if (picked.length) {
     // Picked tabs replace the open page.
     btn.classList.add('on');
@@ -569,6 +605,15 @@ const chatIsAbout = (url) => {
   return !!last && pagesOf(last).some((p) => sameUrl(p.url, url));
 };
 
+/** Tells the selection menu whether the user can type in the panel now, see background.js. */
+async function reportFocus() {
+  // A panel that has just opened gets the keyboard a moment later.
+  const until = Date.now() + (performance.now() < 3000 ? 1200 : 80);
+  while (!document.hasFocus() && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  const { id: windowId } = await chrome.windows.getCurrent();
+  chrome.runtime.sendMessage({ type: 'panel-focus', windowId, focused: document.hasFocus() }).catch(() => {});
+}
+
 /** An action from the selection menu. It waits while an answer is being written or the keys are locked. */
 async function runSelection(request) {
   const { action, around, title, url } = request;
@@ -590,7 +635,12 @@ async function runSelection(request) {
   const forceContext = button.useContext === true;
   if (button.ask) {
     setQuote({ ...quote, instruction: button.prompt.trim(), forceContext, model });
+    if (request.question) {
+      await send(request.question);
+      return;
+    }
     $('input').focus();
+    reportFocus();
     return;
   }
   await send(button.prompt, { label: button.name, forceContext, quote, model });
@@ -1154,8 +1204,7 @@ function renderResponseFoot(msg, r) {
   let price = null;
   if (r.usage && (r.usage.input || r.usage.output)) {
     full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
-    // A stopped answer has no final token count, so its price is known only when the provider billed it.
-    const c = r.status === 'done' || r.usage.cost != null ? costOf(info, r.usage) : null;
+    const c = answerCost(state.modelInfo, r);
     if (c != null) {
       // Anything above the token price is web search (or other fees the provider billed).
       const tokens = tokenCostOf(info, r.usage);
@@ -1351,6 +1400,7 @@ async function runResponse(msg, r, index) {
   updateSendButton();
   scheduleRender(msg);
   const usage = { input: 0, output: 0 };
+  const billed = () => (r.searchCost ? { ...usage, extraCost: r.searchCost } : usage);
   try {
     const keys = (await getKeys()) || {};
     const nonce = newNonce(); // new for every request, so page text cannot guess the closing tag
@@ -1394,7 +1444,7 @@ async function runResponse(msg, r, index) {
         scheduleRender(msg);
       },
     });
-    r.usage = r.searchCost ? { ...usage, extraCost: r.searchCost } : usage;
+    r.usage = billed();
     if (usage.cost == null && !findModel(state.modelInfo, r.provider, usage.model || r.model)) {
       // No price list of this provider on this computer yet.
       await listModels(r.provider, keys[r.provider], state.settings).then(loadModelInfo).catch(() => {});
@@ -1405,13 +1455,14 @@ async function runResponse(msg, r, index) {
     if (state.settings.autoSpeak && !dictating && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
   } catch (err) {
     r.status = 'error';
-    if (r.content) r.usage = usage;
+    if (r.content || usage.cost != null) r.usage = billed();
     r.error = err.name === 'AbortError' ? t('Stopped.') : err.message;
   } finally {
     state.running.delete(r.id);
     scheduleRender(msg);
     updateSendButton();
     renderModelHint();
+    await recordAnswer(state.modelInfo, r).catch((err) => console.warn('Margo: the price was not recorded', err));
     await saveConversation(state.conv);
     runQueuedSelection();
   }
@@ -1534,7 +1585,8 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   }
   appendMessages(userMsg, asstMsg);
   startFollowing(userMsg);
-  if (!label) $('input').value = '';
+  // A question written on the page leaves a text prepared in the panel alone.
+  if (!label && $('input').value.trim() === text) $('input').value = '';
   autoGrow();
   await saveConversation(state.conv);
 
@@ -1659,6 +1711,7 @@ function sendIfText() {
 async function openHistory() {
   $('history').classList.remove('hidden');
   $('history-search').value = '';
+  renderSpending(); // a new day may have begun
   await renderHistory();
   $('history-search').focus();
   await syncHistoryFolder();
@@ -1818,6 +1871,7 @@ async function init() {
   $('btn-settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('btn-history').addEventListener('click', openHistory);
   $('history-close').addEventListener('click', () => $('history').classList.add('hidden'));
+  $('history-spending').addEventListener('click', openSpending);
   $('history-folder-allow').addEventListener('click', async () => {
     await folderAccess(await getFolder(), true);
     await syncHistoryFolder();
@@ -1956,8 +2010,15 @@ async function init() {
     applyFontSize();
     renderModelPill();
     renderQuickButtons();
+    renderSpending();
     refreshLockState();
   });
+  const showSpending = (data) => {
+    state.spending = data;
+    renderSpending();
+  };
+  onSpendingChanged(showSpending);
+  loadSpending().then(showSpending);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.vault) refreshLockState();
     if (area === 'session' && changes.vaultKey) {

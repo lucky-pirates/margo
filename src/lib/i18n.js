@@ -411,6 +411,28 @@ const SK = {
   'Really delete the whole chat history?': 'Naozaj vymazať celú históriu chatov?',
   'History deleted.': 'História vymazaná.',
 
+  // ---- spending
+  Spending: 'Výdavky',
+  'Show spending': 'Zobraziť výdavky',
+  Hide: 'Skryť',
+  Today: 'Dnes',
+  'This month': 'Tento mesiac',
+  'Answers: {n}': 'Odpovede: {n}',
+  'limit {limit}': 'limit {limit}',
+  'Spent today: {day} · this month: {month}': 'Výdavky dnes: {day} · tento mesiac: {month}',
+  'Daily limit reached. Spent today: {spent}, limit: {limit}.': 'Denný limit je dosiahnutý. Výdavky dnes: {spent}, limit: {limit}.',
+  'Close to the daily limit. Spent today: {spent}, limit: {limit}.': 'Blíži sa denný limit. Výdavky dnes: {spent}, limit: {limit}.',
+  'Monthly limit reached. Spent this month: {spent}, limit: {limit}.': 'Mesačný limit je dosiahnutý. Výdavky tento mesiac: {spent}, limit: {limit}.',
+  'Close to the monthly limit. Spent this month: {spent}, limit: {limit}.': 'Blíži sa mesačný limit. Výdavky tento mesiac: {spent}, limit: {limit}.',
+  'The sum of the prices shown under the answers on this computer, web search included. Dictation and reading aloud through an AI provider are not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.':
+    'Súčet cien, ktoré vidíš pri odpovediach na tomto počítači, vrátane vyhľadávania na webe. Diktovanie a čítanie nahlas cez poskytovateľa AI sa nepočítajú. Odpovede spred vzniku tohto prehľadu sú doplnené z uložených chatov. Presné vyúčtovanie nájdeš v účte u poskytovateľa.',
+  'Daily limit in $ (0 = none)': 'Denný limit v $ (0 = žiadny)',
+  'Monthly limit in $ (0 = none)': 'Mesačný limit v $ (0 = žiadny)',
+  'The panel warns you at 80% of a limit and again when you reach it. Margo keeps answering.':
+    'Panel ťa upozorní pri 80 % limitu a znova, keď ho dosiahneš. Margo odpovedá ďalej.',
+  'Answers without a known price this month: {n}. They are not in the total.':
+    'Odpovede bez známej ceny tento mesiac: {n}. V súčte nie sú.',
+
   // ---- microphone permission page
   'Margo – microphone': 'Margo – mikrofón',
   'Allow the microphone for Margo': 'Povoliť mikrofón pre Margo',

@@ -120,6 +120,23 @@
             <ul id="model-list" class="model-list" data-no-i18n></ul>
           </details>
         </div>
+
+        <div id="spending" class="card">
+          <h3>Spending <button type="button" class="info" data-info="info-spending" aria-label="More information" title="More information">?</button></h3>
+          <p id="info-spending" class="hint hidden">The sum of the prices shown under the answers on this computer, web search included. Dictation and reading aloud through an AI provider are not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.</p>
+          <div id="spending-totals" class="totals" data-no-i18n></div>
+          <table id="spending-models" class="spending" data-no-i18n></table>
+          <p id="spending-unknown" class="hint" data-no-i18n></p>
+          <label class="field">
+            <span>Daily limit in $ (0 = none)</span>
+            <input id="daily-limit" type="number" min="0" step="any" />
+          </label>
+          <label class="field">
+            <span>Monthly limit in $ (0 = none)</span>
+            <input id="monthly-limit" type="number" min="0" step="any" />
+          </label>
+          <p class="hint">The panel warns you at 80% of a limit and again when you reach it. Margo keeps answering.</p>
+        </div>
       </section>
 
       <section id="answers">

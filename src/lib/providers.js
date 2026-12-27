@@ -322,6 +322,25 @@ export function costOf(model, usage) {
   return base + (usage.extraCost || 0);
 }
 
+/**
+ * Price of one answer {provider, model, status, usage}, or null when it is not known. The prices are those
+ * of the model that really answered. A stopped answer has no final token count, so its price is known only
+ * when the provider billed it.
+ */
+export function answerCost(info, r) {
+  if (!r.usage || !(r.usage.input || r.usage.output)) return null;
+  if (r.status !== 'done' && r.usage.cost == null) return null;
+  return costOf(findModel(info, r.provider, r.usage.model || r.model), r.usage);
+}
+
+export function formatCost(usd) {
+  if (usd == null) return '';
+  if (usd === 0) return t('free');
+  if (usd < 0.0001) return '<$0.0001';
+  if (usd < 0.01) return `$${usd.toPrecision(2)}`;
+  return `$${usd.toFixed(3)}`;
+}
+
 function anthropicHeaders(apiKey) {
   return {
     'x-api-key': apiKey,

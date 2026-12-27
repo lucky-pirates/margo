@@ -146,6 +146,8 @@ export const DEFAULT_SETTINGS = {
   selectionActions: null, // buttons of that menu, see selection.js; null = defaults for the interface language
   youtubeModel: null, // {provider, model} for that button; null = the model selected in the panel
   maxContextChars: 100000,
+  dailyLimit: 0, // USD; the panel warns near and over it (0 = no limit)
+  monthlyLimit: 0,
   syncSettings: true,
   providers: {
     ollama: { baseUrl: 'http://localhost:11434' },

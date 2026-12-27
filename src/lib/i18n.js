@@ -135,23 +135,24 @@ const SK = {
 
 
   // ---- selection menu
-  Explain: 'Vysvetliť',
-  Translate: 'Preložiť',
-  Ask: 'Opýtať sa',
-  Summarize: 'Zhrnúť',
-  'Explain the selected text. If it is a word or a short phrase, say what it means in this context. If it is a longer passage, explain it simply and briefly.':
-    'Vysvetli označený text. Ak je to slovo alebo krátke spojenie, povedz, čo znamená v tejto súvislosti. Ak je to dlhšia pasáž, vysvetli ju jednoducho a stručne.',
-  'Translate the selected text into this language: {language}. Write only the translation. If the text already is in that language, just say so in one short sentence.':
-    'Prelož označený text do tohto jazyka: {language}. Napíš iba preklad. Ak už text v tomto jazyku je, len to povedz jednou krátkou vetou.',
-  'Summarize the selected text in a few sentences.': 'Zhrň označený text do niekoľkých viet.',
+  More: 'Viac',
+  'The model selected in the panel': 'Model vybraný v paneli',
+  'Edit buttons…': 'Upraviť tlačidlá…',
+  'Wait for my question before sending': 'Pred odoslaním počkať na moju otázku',
+  'Show in the menu': 'Zobraziť v menu',
+  'Instruction for the AI, e.g. “Rewrite the selected text in simple words.”':
+    'Inštrukcia pre AI, napr. „Prepíš označený text jednoduchými slovami.“',
+  'Add the content of the whole page, not only the selected text': 'Pridať obsah celej stránky, nielen označený text',
   'Ask about the selected text…': 'Opýtaj sa na označený text…',
   'Open the Margo panel with its icon in the toolbar; the answer will be there.':
     'Otvor panel Margo ikonou na lište prehliadača, odpoveď bude v ňom.',
   'Selected text': 'Označený text',
   'Show a small menu under the cursor after selecting text on a web page':
     'Po označení textu na webovej stránke zobraziť pod kurzorom malé menu',
-  'The menu offers Explain, Translate, Ask and Summarize. The answer appears in the panel, in the answer language. The selected text is sent to the AI only after you choose an action.':
-    'Menu ponúka Vysvetliť, Preložiť, Opýtať sa a Zhrnúť. Odpoveď sa zobrazí v paneli, v jazyku odpovedí. Označený text sa pošle AI až po výbere akcie.',
+  'The answer appears in the panel, in the answer language. The selected text is sent to the AI only after you choose a button.':
+    'Odpoveď sa zobrazí v paneli, v jazyku odpovedí. Označený text sa pošle AI až po výbere tlačidla.',
+  'Click a button to edit it. The first four are right in the menu, the others under “More”; the arrows change the order.':
+    'Tlačidlo upravíš kliknutím. Prvé štyri sú priamo v menu, ostatné pod „Viac“, poradie zmeníš šípkami.',
 
   // ---- library messages
   'Unknown provider: {provider}': 'Neznámy poskytovateľ: {provider}',
@@ -262,7 +263,8 @@ const SK = {
   'all languages': 'všetky jazyky',
   'Reading speed:': 'Rýchlosť čítania:',
   '▶ Try it': '▶ Vyskúšať',
-  'Panel buttons': 'Tlačidlá v paneli',
+  'Buttons and prompts': 'Tlačidlá a prompty',
+  'In the panel': 'V paneli',
   'Instruction for the video summary': 'Inštrukcia pre zhrnutie videa',
   '＋ Add button': '＋ Pridať tlačidlo',
   'Restore defaults': 'Obnoviť predvolené',

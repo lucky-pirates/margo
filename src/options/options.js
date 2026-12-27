@@ -2,6 +2,7 @@ import {
   getSettings,
   saveSettings,
   defaultButtons,
+  defaultSelectionActions,
   portableSettings,
   importSettings,
   syncNow,
@@ -145,6 +146,34 @@ function renderFavs() {
     chip.append(price, x);
     box.append(chip);
   }
+  // Buttons choose from the same models.
+  for (const select of document.querySelectorAll('select.button-model')) fillModelSelect(select);
+}
+
+/** The model of one button: the one selected in the panel, or a model from the list on the AI and models page. */
+function modelSelect(chosen, onChange) {
+  const select = document.createElement('select');
+  select.className = 'button-model';
+  select.chosen = chosen;
+  select.addEventListener('change', () => {
+    select.chosen = select.value ? JSON.parse(select.value) : null;
+    onChange(select.chosen);
+  });
+  fillModelSelect(select);
+  return select;
+}
+
+function fillModelSelect(select) {
+  const value = (m) => JSON.stringify({ provider: m.provider, model: m.model });
+  const { chosen } = select;
+  const models = [...settings.favoriteModels];
+  // A model taken off the list meanwhile stays with its button until another one is chosen.
+  if (chosen && !models.some((m) => value(m) === value(chosen))) models.push(chosen);
+  select.replaceChildren(
+    new Option(t('The model selected in the panel'), ''),
+    ...models.map((m) => new Option(favLabel(m), value(m))),
+  );
+  select.value = chosen ? value(chosen) : '';
 }
 
 function toggleFav(provider, model) {
@@ -493,14 +522,32 @@ function initTts() {
 
 // ---------------------------------------------------------------- buttons
 
-function renderButtons(openId = null) {
-  const box = $('buttons');
+/** The two lists of the user's buttons: in the panel, and in the menu under selected text (all with `ask`). */
+const BUTTON_LISTS = {
+  buttons: {
+    box: 'buttons',
+    show: 'Show in panel',
+    example: 'Instruction for the AI, e.g. “Make a short summary of the page.”',
+    context: 'Add the content of the open page (even when context is off in the panel)',
+  },
+  selectionActions: {
+    box: 'selection-buttons',
+    show: 'Show in the menu',
+    example: 'Instruction for the AI, e.g. “Rewrite the selected text in simple words.”',
+    context: 'Add the content of the whole page, not only the selected text',
+    ask: 'Wait for my question before sending',
+  },
+};
+
+function renderButtons(key = 'buttons', openId = null) {
+  const texts = BUTTON_LISTS[key];
+  const box = $(texts.box);
   const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.button));
   if (openId) open.add(openId);
   box.textContent = '';
   // `settings` is replaced by a fresh copy after every save, so the rows keep editing (and saving) this list.
-  const { buttons } = settings;
-  const save = () => saveSoon({ buttons });
+  const buttons = settings[key];
+  const save = () => saveSoon({ [key]: buttons });
   buttons.forEach((b, i) => {
     const row = document.createElement('details');
     row.className = 'btn-row';
@@ -526,8 +573,8 @@ function renderButtons(openId = null) {
     vis.type = 'checkbox';
     vis.className = 'switch';
     vis.setAttribute('role', 'switch');
-    vis.title = t('Show in panel');
-    vis.setAttribute('aria-label', t('Show in panel'));
+    vis.title = t(texts.show);
+    vis.setAttribute('aria-label', t(texts.show));
     vis.checked = b.visible !== false;
     vis.addEventListener('change', () => {
       b.visible = vis.checked;
@@ -536,8 +583,8 @@ function renderButtons(openId = null) {
     const order = document.createElement('span');
     order.className = 'btn-order';
     order.append(
-      mk('↑', t('Move up'), () => move(i, -1), i === 0),
-      mk('↓', t('Move down'), () => move(i, 1), i === buttons.length - 1),
+      mk('↑', t('Move up'), () => move(key, i, -1), i === 0),
+      mk('↓', t('Move down'), () => move(key, i, 1), i === buttons.length - 1),
     );
     summary.append(title, order, vis);
 
@@ -562,7 +609,7 @@ function renderButtons(openId = null) {
     const prompt = document.createElement('textarea');
     prompt.rows = 4;
     prompt.value = b.prompt;
-    prompt.placeholder = t('Instruction for the AI, e.g. “Make a short summary of the page.”');
+    prompt.placeholder = t(texts.example);
     prompt.addEventListener('input', () => {
       b.prompt = prompt.value;
       save();
@@ -572,12 +619,12 @@ function renderButtons(openId = null) {
     check.className = 'check-inline';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = b.useContext !== false;
+    cb.checked = key === 'buttons' ? b.useContext !== false : b.useContext === true;
     cb.addEventListener('change', () => {
       b.useContext = cb.checked;
       save();
     });
-    check.append(cb, t('Add the content of the open page (even when context is off in the panel)'));
+    check.append(cb, t(texts.context));
 
     const remove = document.createElement('button');
     remove.className = 'small danger';
@@ -585,25 +632,52 @@ function renderButtons(openId = null) {
     remove.addEventListener('click', () => {
       buttons.splice(i, 1);
       save();
-      renderButtons();
+      renderButtons(key);
     });
     const foot = document.createElement('div');
     foot.className = 'btn-foot';
-    foot.append(check, remove);
+    const checks = document.createElement('div');
+    checks.append(check);
+    if (texts.ask) {
+      const ask = document.createElement('label');
+      ask.className = 'check-inline';
+      const box2 = document.createElement('input');
+      box2.type = 'checkbox';
+      box2.checked = !!b.ask;
+      box2.addEventListener('change', () => {
+        b.ask = box2.checked;
+        save();
+      });
+      ask.append(box2, t(texts.ask));
+      checks.prepend(ask);
+    }
+    foot.append(checks, remove);
 
     const body = document.createElement('div');
     body.className = 'btn-body';
-    body.append(field(t('Button name'), name), field(t('Instruction for the AI'), prompt), foot);
+    const model = modelSelect(b.model, (chosen) => {
+      b.model = chosen;
+      save();
+    });
+    body.append(field(t('Button name'), name), field(t('Instruction for the AI'), prompt), field(t('Model'), model), foot);
     row.append(summary, body);
     box.append(row);
   });
 }
 
-function move(i, d) {
-  const arr = settings.buttons;
+function move(key, i, d) {
+  const arr = settings[key];
   [arr[i], arr[i + d]] = [arr[i + d], arr[i]];
-  saveSoon({ buttons: arr });
-  renderButtons();
+  saveSoon({ [key]: arr });
+  renderButtons(key);
+}
+
+function addButton(key, useContext) {
+  const added = { id: newId('btn'), name: t('New button'), prompt: '', useContext };
+  settings[key].push(added);
+  saveSoon({ [key]: settings[key] });
+  renderButtons(key, added.id);
+  $(BUTTON_LISTS[key].box).lastElementChild.querySelector('input[type=text]').select();
 }
 
 function initButtons() {
@@ -611,14 +685,9 @@ function initButtons() {
   $('yt-button').addEventListener('change', (e) => saveSoon({ youtubeButton: e.target.checked }));
   $('yt-prompt').value = settings.youtubePrompt || '';
   $('yt-prompt').addEventListener('input', (e) => saveSoon({ youtubePrompt: e.target.value }));
+  $('yt-model').append(modelSelect(settings.youtubeModel, (youtubeModel) => saveSoon({ youtubeModel })));
   renderButtons();
-  $('add-button').addEventListener('click', () => {
-    const added = { id: newId('btn'), name: t('New button'), prompt: '', useContext: true };
-    settings.buttons.push(added);
-    saveSoon({ buttons: settings.buttons });
-    renderButtons(added.id);
-    $('buttons').lastElementChild.querySelector('input[type=text]').select();
-  });
+  $('add-button').addEventListener('click', () => addButton('buttons', true));
   $('reset-buttons').addEventListener('click', () => {
     settings.buttons = defaultButtons(settings.uiLanguage);
     saveSoon({ buttons: settings.buttons });
@@ -629,6 +698,15 @@ function initButtons() {
 function initSelectionMenu() {
   $('selection-menu').checked = settings.selectionMenu !== false;
   $('selection-menu').addEventListener('change', (e) => saveSoon({ selectionMenu: e.target.checked }));
+  renderButtons('selectionActions');
+  $('add-selection-button').addEventListener('click', () => addButton('selectionActions', false));
+  // Brings back the built-in buttons and keeps the user's own ones.
+  $('reset-selection-buttons').addEventListener('click', () => {
+    const builtin = defaultSelectionActions(settings.uiLanguage);
+    const own = settings.selectionActions.filter((b) => !builtin.some((d) => d.id === b.id));
+    saveSoon({ selectionActions: [...builtin, ...own] });
+    renderButtons('selectionActions');
+  });
 }
 
 // ---------------------------------------------------------------- vault

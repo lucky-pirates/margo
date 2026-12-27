@@ -2,6 +2,7 @@ import {
   getSettings,
   saveSettings,
   defaultButtons,
+  defaultSelectionActions,
   portableSettings,
   importSettings,
   syncNow,
@@ -493,7 +494,7 @@ function initTts() {
 
 // ---------------------------------------------------------------- buttons
 
-/** The two lists of the user's buttons: in the panel, and in the menu under selected text. */
+/** The two lists of the user's buttons: in the panel, and in the menu under selected text (all with `ask`). */
 const BUTTON_LISTS = {
   buttons: {
     box: 'buttons',
@@ -501,11 +502,12 @@ const BUTTON_LISTS = {
     example: 'Instruction for the AI, e.g. “Make a short summary of the page.”',
     context: 'Add the content of the open page (even when context is off in the panel)',
   },
-  selectionButtons: {
+  selectionActions: {
     box: 'selection-buttons',
     show: 'Show in the menu',
     example: 'Instruction for the AI, e.g. “Rewrite the selected text in simple words.”',
     context: 'Add the content of the whole page, not only the selected text',
+    ask: 'Wait for my question before sending',
   },
 };
 
@@ -589,7 +591,7 @@ function renderButtons(key = 'buttons', openId = null) {
     check.className = 'check-inline';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = b.useContext !== false;
+    cb.checked = key === 'buttons' ? b.useContext !== false : b.useContext === true;
     cb.addEventListener('change', () => {
       b.useContext = cb.checked;
       save();
@@ -606,7 +608,22 @@ function renderButtons(key = 'buttons', openId = null) {
     });
     const foot = document.createElement('div');
     foot.className = 'btn-foot';
-    foot.append(check, remove);
+    const checks = document.createElement('div');
+    checks.append(check);
+    if (texts.ask) {
+      const ask = document.createElement('label');
+      ask.className = 'check-inline';
+      const box2 = document.createElement('input');
+      box2.type = 'checkbox';
+      box2.checked = !!b.ask;
+      box2.addEventListener('change', () => {
+        b.ask = box2.checked;
+        save();
+      });
+      ask.append(box2, t(texts.ask));
+      checks.prepend(ask);
+    }
+    foot.append(checks, remove);
 
     const body = document.createElement('div');
     body.className = 'btn-body';
@@ -648,8 +665,15 @@ function initButtons() {
 function initSelectionMenu() {
   $('selection-menu').checked = settings.selectionMenu !== false;
   $('selection-menu').addEventListener('change', (e) => saveSoon({ selectionMenu: e.target.checked }));
-  renderButtons('selectionButtons');
-  $('add-selection-button').addEventListener('click', () => addButton('selectionButtons', false));
+  renderButtons('selectionActions');
+  $('add-selection-button').addEventListener('click', () => addButton('selectionActions', false));
+  // Brings back the built-in buttons and keeps the user's own ones.
+  $('reset-selection-buttons').addEventListener('click', () => {
+    const builtin = defaultSelectionActions(settings.uiLanguage);
+    const own = settings.selectionActions.filter((b) => !builtin.some((d) => d.id === b.id));
+    saveSoon({ selectionActions: [...builtin, ...own] });
+    renderButtons('selectionActions');
+  });
 }
 
 // ---------------------------------------------------------------- vault

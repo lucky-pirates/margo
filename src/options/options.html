@@ -167,7 +167,8 @@
       </section>
 
       <section id="panel-buttons">
-        <h2>Panel buttons</h2>
+        <h2>Buttons and prompts</h2>
+        <h3>In the panel</h3>
         <p class="lead">Click a button to edit it. The switch shows or hides it in the panel.</p>
         <div id="buttons" data-no-i18n></div>
         <details class="btn-row btn-yt">
@@ -195,11 +196,13 @@
             <span>Show a small menu under the cursor after selecting text on a web page</span>
             <input id="selection-menu" class="switch" type="checkbox" role="switch" />
           </label>
-          <p class="hint">The menu offers Explain, Translate, Ask and Summarize. The answer appears in the panel, in the answer language. The selected text is sent to the AI only after you choose an action.</p>
-          <h4>My buttons in the menu</h4>
-          <p class="hint">You will find them in the menu under “More”. Each one sends its instruction together with the selected text. A button without an instruction is not shown.</p>
+          <p class="hint">The answer appears in the panel, in the answer language. The selected text is sent to the AI only after you choose a button.</p>
+          <p class="hint">Click a button to edit it. The first four are right in the menu, the others under “More”; the arrows change the order.</p>
           <div id="selection-buttons" data-no-i18n></div>
-          <button id="add-selection-button">＋ Add button</button>
+          <div class="row">
+            <button id="add-selection-button">＋ Add button</button>
+            <button id="reset-selection-buttons" class="quiet">Restore defaults</button>
+          </div>
         </div>
       </section>
 

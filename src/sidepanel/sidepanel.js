@@ -37,7 +37,7 @@ import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
-import { onSelectionRequest, selectionAction } from '../lib/selection.js';
+import { onSelectionRequest } from '../lib/selection.js';
 import { $, today, downloadText } from '../ui/dom.js';
 
 
@@ -464,6 +464,8 @@ async function runSelection(request) {
   }
   state.selectionQueue = null;
   const { action, around, title, url } = request;
+  const button = state.settings.selectionActions.find((b) => b.id === action);
+  if (!button) return;
   const quote = { text: request.text.slice(0, state.settings.maxContextChars), around, title, url };
   // One page, one chat: text from another page starts a new one.
   if (state.conv.messages.length && !sameUrl(chatUrl(), url)) {
@@ -471,15 +473,13 @@ async function runSelection(request) {
     renderConversation();
   }
   $('history').classList.add('hidden');
-  if (action === 'ask') {
-    setQuote(quote);
+  const forceContext = button.useContext === true;
+  if (button.ask) {
+    setQuote({ ...quote, instruction: button.prompt.trim(), forceContext });
     $('input').focus();
     return;
   }
-  const { language, uiLanguage } = state.settings;
-  const target = languageName(language === 'auto' ? uiLanguage : language, locale());
-  const chosen = selectionAction(action, state.settings, target);
-  if (chosen) await send(chosen.prompt, { label: chosen.label, forceContext: chosen.useContext, quote });
+  await send(button.prompt, { label: button.name, forceContext, quote });
 }
 
 function runQueuedSelection() {
@@ -1126,6 +1126,7 @@ function userText(msg, includeContext, nonce) {
     }
     if (ctx.selection) parts.push(wrapUntrusted(nonce, 'selected-text', ctx.selection));
   }
+  if (msg.instruction) parts.push(msg.instruction);
   parts.push(msg.content);
   return parts.join('\n\n');
 }
@@ -1280,7 +1281,10 @@ async function runResponse(msg, r, index) {
 async function send(text, { label = null, forceContext = false, quote = null } = {}) {
   text = text.trim();
   const quoteOnly = !!quote;
-  if (!quoteOnly && !label) quote = state.quote;
+  if (!quoteOnly && !label && state.quote) {
+    quote = state.quote;
+    forceContext ||= quote.forceContext;
+  }
   const attachments = quoteOnly ? [] : state.attachments;
   if ((!text && !attachments.length) || state.running.size) return;
   if (otherModelAnswer()) {
@@ -1331,6 +1335,7 @@ async function send(text, { label = null, forceContext = false, quote = null } =
   }
 
   const userMsg = { id: newId('m'), role: 'user', content: text, label, context, attachments };
+  if (quote?.instruction) userMsg.instruction = quote.instruction; // the button's own, sent with the user's question
   const asstMsg = {
     id: newId('m'),
     role: 'assistant',

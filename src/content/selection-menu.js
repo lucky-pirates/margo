@@ -11,11 +11,10 @@
   const AROUND = 700; // characters of surrounding text on each side
 
   const ICONS = {
-    explain: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8', 'M12 16.8v.1'],
-    translate: ['M3 6h11', 'M8.5 3.5V6', 'M12 6c-1 4-4.2 7.2-8 8.8', 'M5.5 9c1.2 2.5 3.6 4.6 6.5 5.8', 'm12.5 20.5 4.3-10 4.3 10', 'M14 17h5.6'],
-    ask: ['M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.5A7.5 7.5 0 1 1 20 11.5Z'],
+    'sel-explain': ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8', 'M12 16.8v.1'],
+    'sel-ask': ['M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.5A7.5 7.5 0 1 1 20 11.5Z'],
     more: ['m6 9 6 6 6-6'],
-    summarize: ['M4 6h16', 'M4 11h16', 'M4 16h9'],
+    'sel-summarize': ['M4 6h16', 'M4 11h16', 'M4 16h9'],
   };
 
   const CSS = `
@@ -34,15 +33,16 @@
     button:hover, button:focus-visible { background: #f29d12; color: #1f2a3c; }
     svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
     .wrap { position: relative; }
+    button span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
     .sub {
       position: absolute; right: 0; top: calc(100% + 4px); flex-direction: column;
       min-width: 150px; max-width: 280px; max-height: 240px; overflow-y: auto;
     }
     .sub.up { top: auto; bottom: calc(100% + 4px); }
     .sub button { flex: none; }
-    .sub span { overflow: hidden; text-overflow: ellipsis; }
+    .sub span { max-width: none; }
     .sub .edit { opacity: .75; }
-    .sub .own + .edit { margin-top: 3px; border-top: 1px solid rgb(128 128 128 / 30%); border-radius: 0 0 7px 7px; }
+    .sub .item + .edit { margin-top: 3px; border-top: 1px solid rgb(128 128 128 / 30%); border-radius: 0 0 7px 7px; }
     .note { padding: 5px 9px; max-width: 280px; }
     @media (prefers-color-scheme: dark) {
       .menu { color: #e6e7ea; background: #22232c; border-color: #383b41; box-shadow: 0 4px 16px rgb(0 0 0 / 45%); }
@@ -129,7 +129,7 @@
     b.tabIndex = 0;
     const text = document.createElement('span');
     text.textContent = label;
-    if (iconName) b.append(icon(iconName));
+    if (ICONS[iconName]) b.append(icon(iconName));
     b.append(text);
     b.addEventListener('click', (e) => {
       if (e.isTrusted) onclick(); // the page itself cannot press the buttons
@@ -137,17 +137,17 @@
     return b;
   }
 
-  /** The user's own buttons, opened by the last button of the menu. */
-  function toggleSubmenu(wrap, more, { own, edit }, act) {
+  /** The buttons that do not fit in the menu, opened by the last button of the menu. */
+  function toggleSubmenu(wrap, more, { rest, edit }, act) {
     const open = wrap.querySelector('.sub');
     more.setAttribute('aria-expanded', String(!open));
     if (open) return open.remove();
     const sub = document.createElement('div');
     sub.className = 'menu sub';
     sub.setAttribute('role', 'menu');
-    for (const { action, label } of own) {
+    for (const { action, label } of rest) {
       const b = menuButton(label, null, () => act(action));
-      b.className = 'own';
+      b.className = 'item';
       b.title = label;
       sub.append(b);
     }
@@ -198,7 +198,7 @@
     if (orphaned()) return;
     const text = selectedText().slice(0, MAX_TEXT);
     if (!text) return hide();
-    const around = action === 'translate' || action === 'summarize' ? '' : textAround(text);
+    const around = textAround(text);
     const mine = turn;
     let reply = null;
     try {

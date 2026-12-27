@@ -3,7 +3,7 @@
 import { syncNow, pullSync, getSettings } from './lib/storage.js';
 import { syncVault, pullVault } from './lib/vault.js';
 import { t, setLang } from './lib/i18n.js';
-import { isSelectionAction, selectionMenu, putSelectionRequest } from './lib/selection.js';
+import { selectionMenu, putSelectionRequest } from './lib/selection.js';
 
 // Web pages run Margo's selection menu script. Keep settings, history and keys out of its reach.
 for (const area of [chrome.storage.local, chrome.storage.sync]) {
@@ -51,7 +51,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 async function menuItems() {
   const settings = await getSettings();
-  if (settings.selectionMenu === false) return null;
   setLang(settings.uiLanguage);
   return selectionMenu(settings);
 }
@@ -87,7 +86,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#selected-text'), windowId: sender.tab.windowId });
     return false;
   }
-  if (message?.type === 'selection-action' && isSelectionAction(message.action) && typeof message.text === 'string') {
+  if (message?.type === 'selection-action' && typeof message.action === 'string' && typeof message.text === 'string') {
     // The browser opens the panel only right after a click, so this must come before anything asynchronous.
     const opening = chrome.sidePanel.open({ windowId: sender.tab.windowId });
     handOver(message, sender.tab, opening).then(reply, () => reply({}));

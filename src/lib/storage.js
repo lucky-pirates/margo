@@ -65,6 +65,30 @@ const BUTTONS = {
   ],
 };
 
+/** Built-in buttons of the menu under selected text. `ask` = the user writes a question first. */
+const SELECTION_ACTIONS = {
+  en: [
+    {
+      id: 'sel-explain',
+      name: 'Explain',
+      prompt:
+        'Explain the selected text. If it is a word or a short phrase, say what it means in this context. If it is a longer passage, explain it simply and briefly.',
+    },
+    { id: 'sel-ask', name: 'Ask', prompt: '', ask: true },
+    { id: 'sel-summarize', name: 'Summarize', prompt: 'Summarize the selected text in a few sentences.' },
+  ],
+  sk: [
+    {
+      id: 'sel-explain',
+      name: 'Vysvetliť',
+      prompt:
+        'Vysvetli označený text. Ak je to slovo alebo krátke spojenie, povedz, čo znamená v tejto súvislosti. Ak je to dlhšia pasáž, vysvetli ju jednoducho a stručne.',
+    },
+    { id: 'sel-ask', name: 'Opýtať sa', prompt: '', ask: true },
+    { id: 'sel-summarize', name: 'Zhrnúť', prompt: 'Zhrň označený text do niekoľkých viet.' },
+  ],
+};
+
 /** Built-in buttons of earlier versions: when still unedited, they are replaced by the current ones. */
 const OLD_BUTTONS = [
   ['btn-short', 'Short summary', 'Write a short summary of the page content in 3 to 5 sentences.'],
@@ -82,6 +106,10 @@ const uiKey = (lang) => (lang === 'sk' ? 'sk' : 'en');
 
 export function defaultButtons(lang) {
   return structuredClone(BUTTONS[uiKey(lang)]);
+}
+
+export function defaultSelectionActions(lang) {
+  return structuredClone(SELECTION_ACTIONS[uiKey(lang)]);
 }
 
 export function defaultYoutubePrompt(lang) {
@@ -115,7 +143,7 @@ export const DEFAULT_SETTINGS = {
   youtubeButton: true,
   youtubePrompt: null, // null = default for the interface language
   selectionMenu: true, // the small menu under text selected on a web page
-  selectionButtons: [], // the user's own buttons in that menu: {id, name, prompt, useContext, visible}
+  selectionActions: null, // buttons of that menu, see selection.js; null = defaults for the interface language
   maxContextChars: 100000,
   syncSettings: true,
   providers: {
@@ -134,7 +162,12 @@ export async function getSettings() {
   if (!Array.isArray(merged.favoriteModels) || merged.favoriteModels.length === 0) {
     merged.favoriteModels = structuredClone(merged.selectedModels);
   }
-  if (!Array.isArray(merged.selectionButtons)) merged.selectionButtons = [];
+  if (!Array.isArray(merged.selectionActions)) {
+    // The first 1.1.0 builds kept only the user's own buttons, under another name.
+    const own = Array.isArray(merged.selectionButtons) ? merged.selectionButtons : [];
+    merged.selectionActions = [...defaultSelectionActions(merged.uiLanguage), ...own];
+  }
+  delete merged.selectionButtons;
   if (!Array.isArray(merged.buttons)) merged.buttons = defaultButtons(merged.uiLanguage);
   if (!merged.youtubePrompt) merged.youtubePrompt = defaultYoutubePrompt(merged.uiLanguage);
   return localizeBuiltins(merged);
@@ -158,14 +191,16 @@ export async function saveSettings(patch) {
  */
 function localizeBuiltins(settings) {
   const lang = uiKey(settings.uiLanguage);
-  settings.buttons = settings.buttons.map((b) => {
-    const untouched =
-      Object.values(BUTTONS).some((list) =>
-        list.some((d) => d.id === b.id && d.name === b.name && d.prompt === b.prompt),
-      ) || OLD_BUTTONS.some(([id, name, prompt]) => id === b.id && name === b.name && prompt === b.prompt);
-    const target = BUTTONS[lang].find((d) => d.id === b.id);
-    return untouched && target ? { ...b, name: target.name, prompt: target.prompt } : b;
-  });
+  const localize = (list, builtins, old = []) =>
+    list.map((b) => {
+      const untouched =
+        Object.values(builtins).some((defs) => defs.some((d) => d.id === b.id && d.name === b.name && d.prompt === b.prompt)) ||
+        old.some(([id, name, prompt]) => id === b.id && name === b.name && prompt === b.prompt);
+      const target = builtins[lang].find((d) => d.id === b.id);
+      return untouched && target ? { ...b, name: target.name, prompt: target.prompt } : b;
+    });
+  settings.buttons = localize(settings.buttons, BUTTONS, OLD_BUTTONS);
+  settings.selectionActions = localize(settings.selectionActions, SELECTION_ACTIONS);
   if (Object.values(YOUTUBE_PROMPT).includes(settings.youtubePrompt)) settings.youtubePrompt = YOUTUBE_PROMPT[lang];
   return settings;
 }

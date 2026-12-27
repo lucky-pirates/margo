@@ -20,6 +20,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - **Selected text menu:** select text on a web page and a small menu appears under the cursor: *Explain*, *Ask*, *Summarize* and your own buttons. You can edit the instruction of each one, reorder them or switch them off. The answer appears in the side panel, in your answer language. The menu can be turned off in the settings.
 - **Many providers:** OpenRouter (default), OpenAI, Anthropic, Venice.ai, [Routstr](https://routstr.com/), Ollama (local) and any **OpenAI-compatible API** (LM Studio, LiteLLM, Groq and others). The API address of each provider is shown in the settings.
 - **Price per 1M tokens** in the model list, and under every answer the model that really answered (also for Auto) with the cost.
+- **Spending overview** in the settings: today and this month, by model, with an optional daily and monthly limit. The panel warns you near the limit and when you reach it.
 - **Compare models:** click *Compare* under an answer to ask another model. The answers appear in tabs.
 - **Thinking** (reasoning) on demand, folded under the answer with a turning brain while the model thinks (open it to watch the thinking live), and **web search** that the AI uses when it needs to, with a collapsible list of sources under the answer. Models use their own search when they have a working one; otherwise Margo uses the engine you pick (Exa, Parallel or Firecrawl through OpenRouter), for every provider.
 - **Attachments:** images (also pasted with Ctrl+V), PDFs and text files.

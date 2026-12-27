@@ -598,3 +598,78 @@ input.switch:focus-visible {
 #history-unlock {
   margin-bottom: 12px;
 }
+
+/* Spending */
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.total {
+  flex: 1 1 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.total strong {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.total-label {
+  color: var(--fg2);
+  font-size: 12.5px;
+}
+
+.total-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+
+.total-bar span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+
+.total-bar span.over {
+  background: var(--danger);
+}
+
+.spending {
+  width: 100%;
+  margin-bottom: 14px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.spending th,
+.spending td {
+  padding: 6px 0 6px 16px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.spending th {
+  color: var(--fg2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.spending th:first-child,
+.spending td:first-child {
+  width: 100%;
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

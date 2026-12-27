@@ -36,7 +36,7 @@ import {
   unlockWithPasskey,
   syncVault,
 } from '../lib/vault.js';
-import { t, setLang, applyI18n } from '../lib/i18n.js';
+import { t, setLang, applyI18n, locale } from '../lib/i18n.js';
 import { $, today, downloadText } from '../ui/dom.js';
 import { GITHUB_URL, ROUTSTR_CONFIDENTIAL_URL } from '../lib/about.js';
 import { playSpeech, OPENAI_VOICES, SPEECH_PROVIDERS, listSpeechModels, defaultSpeechModel, languageNote } from '../lib/speech.js';
@@ -52,6 +52,15 @@ import {
   modelLabel,
   SEARCH_ENGINES,
 } from '../lib/providers.js';
+import {
+  loadSpending,
+  onSpendingChanged,
+  sumSpending,
+  formatSum,
+  dayKey,
+  monthKey,
+  previousMonth,
+} from '../lib/spending.js';
 import { allLanguages } from '../lib/languages.js';
 
 let settings;
@@ -1187,6 +1196,77 @@ function initGeneral() {
   });
 }
 
+// ---------------------------------------------------------------- spending
+
+function node(tag, className, ...children) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  n.append(...children);
+  return n;
+}
+
+async function renderSpending() {
+  const data = await loadSpending();
+  const info = await loadModelInfo();
+  const day = sumSpending(data, dayKey());
+  const month = sumSpending(data, monthKey());
+  const last = previousMonth();
+  const lastSum = sumSpending(data, monthKey(last));
+
+  const tile = (label, sum, limit) => {
+    const box = node('div', 'total', node('span', 'total-label', label), node('strong', '', formatSum(sum.usd)));
+    const notes = [t('Answers: {n}', { n: sum.n })];
+    if (limit > 0) {
+      const fill = node('span', sum.usd >= limit ? 'over' : '');
+      fill.style.width = `${Math.min(100, (sum.usd / limit) * 100)}%`;
+      box.append(node('span', 'total-bar', fill));
+      notes.push(t('limit {limit}', { limit: `$${limit}` }));
+    }
+    box.append(node('span', 'total-label', notes.join(' · ')));
+    return box;
+  };
+  const tiles = [
+    tile(t('Today'), day, Number(settings.dailyLimit)),
+    tile(t('This month'), month, Number(settings.monthlyLimit)),
+  ];
+  if (lastSum.n) tiles.push(tile(last.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }), lastSum, 0));
+  $('spending-totals').replaceChildren(...tiles);
+
+  // One amount: a dash without answers, "price unknown" when none of them has a price.
+  const amount = (row) => {
+    if (!row) return '–';
+    if (row.unknown === row.n && !row.usd) return t('price unknown');
+    return row.usd ? formatSum(row.usd) : t('free');
+  };
+  const rows = Object.entries(month.models).sort(([, a], [, b]) => b.usd - a.usd || b.n - a.n);
+  const line = (cell, ...texts) => node('tr', '', ...texts.map((x) => node(cell, '', x)));
+  $('spending-models').replaceChildren(
+    ...(rows.length ? [line('th', t('Model'), t('Today'), t('This month'))] : []),
+    ...rows.map(([key, row]) => {
+      const i = key.indexOf('|');
+      return line('td', modelLabel(info, key.slice(0, i), key.slice(i + 1)), amount(day.models[key]), amount(row));
+    }),
+  );
+  $('spending-unknown').textContent = month.unknown
+    ? t('Answers without a known price this month: {n}. They are not in the total.', { n: month.unknown })
+    : '';
+}
+
+function initSpending() {
+  for (const [id, key] of [['daily-limit', 'dailyLimit'], ['monthly-limit', 'monthlyLimit']]) {
+    $(id).value = Number(settings[key]) || 0;
+    $(id).addEventListener('change', (e) => {
+      const v = Math.max(0, Number(e.target.value) || 0);
+      e.target.value = v;
+      saveSoon({ [key]: v });
+      renderSpending();
+    });
+  }
+  renderSpending();
+  onSpendingChanged(renderSpending);
+  document.addEventListener('visibilitychange', () => !document.hidden && renderSpending()); // a new day may have begun
+}
+
 // ---------------------------------------------------------------- navigation
 
 /** One menu item per section; only the chosen section is shown. */
@@ -1254,6 +1334,7 @@ async function init() {
   initAbout();
   initAnswers();
   initModels();
+  initSpending();
   initLook();
   initTts();
   initButtons();

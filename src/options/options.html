@@ -14,6 +14,10 @@
 
       <section id="general">
         <h2>General</h2>
+        <div class="about-box">
+          <p><strong>Margo is an open-source project</strong> (<a class="link-github" target="_blank" rel="noopener">source code on GitHub</a>). It does not spy on anyone: no analytics and no servers of its own. Your questions go only to the AI provider you choose.</p>
+          <p>If privacy matters to you, take a look at <a class="link-routstr-confidential" target="_blank" rel="noopener">routstr-confidential</a>.</p>
+        </div>
         <div class="card">
           <label class="field">
             <span>Interface language</span>
@@ -31,10 +35,6 @@
             <input id="font-size" type="range" min="11" max="22" step="1" />
           </label>
           <p id="font-preview" class="font-preview">This is how answer text will look in the panel.</p>
-        </div>
-        <div class="about-box">
-          <p><strong>Margo is an open-source project</strong> (<a class="link-github" target="_blank" rel="noopener">source code on GitHub</a>). It does not spy on anyone: no analytics and no servers of its own. Your questions go only to the AI provider you choose.</p>
-          <p>If privacy matters to you, take a look at <a class="link-routstr-confidential" target="_blank" rel="noopener">routstr-confidential</a>.</p>
         </div>
       </section>
 
@@ -98,10 +98,6 @@
         <div id="providers-section" class="card">
           <h3>AI providers</h3>
           <div id="providers" data-no-i18n></div>
-          <details id="providers-more" class="more">
-            <summary>Other providers</summary>
-            <div id="providers-unused" data-no-i18n></div>
-          </details>
           <p id="keys-status" class="hint" role="status" data-no-i18n></p>
         </div>
 
@@ -137,32 +133,29 @@
             <span>Web search</span>
             <input id="web-search" class="switch" type="checkbox" role="switch" />
           </label>
-          <details class="more">
-            <summary>Advanced</summary>
-            <label class="field">
-              <span>Search mode <button type="button" class="info" data-info="info-search" aria-label="More information" title="More information">?</button></span>
-              <select id="search-mode">
-                <option value="auto">Model's own search, else the engine below</option>
-                <option value="always">Always the engine below</option>
-              </select>
-            </label>
-            <p id="info-search" class="hint hidden">Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.</p>
-            <label class="field">
-              <span>Search engine</span>
-              <select id="search-engine">
-                <option value="exa">Exa (about $0.007 per search)</option>
-                <option value="parallel">Parallel (about $0.005 per search)</option>
-                <option value="firecrawl">Firecrawl (full page text, about $0.07 per search)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Maximum page context length (characters)</span>
-              <span class="with-note">
-                <input id="max-context" type="number" min="5000" step="5000" />
-                <span id="max-context-tokens" class="field-note" data-no-i18n></span>
-              </span>
-            </label>
-          </details>
+          <label class="field">
+            <span>Search mode <button type="button" class="info" data-info="info-search" aria-label="More information" title="More information">?</button></span>
+            <select id="search-mode">
+              <option value="auto">Model's own search, else the engine below</option>
+              <option value="always">Always the engine below</option>
+            </select>
+          </label>
+          <p id="info-search" class="hint hidden">Own search works with Anthropic, Venice.ai and through OpenRouter with OpenAI, Anthropic, xAI and Perplexity models. Exa, Parallel and Firecrawl run through OpenRouter, so they need an OpenRouter API key. Models that cannot search by themselves (e.g. directly from OpenAI, Ollama, Routstr or a custom API) search when you ask them to, e.g. “search the web for…”.</p>
+          <label class="field">
+            <span>Search engine</span>
+            <select id="search-engine">
+              <option value="exa">Exa (about $0.007 per search)</option>
+              <option value="parallel">Parallel (about $0.005 per search)</option>
+              <option value="firecrawl">Firecrawl (full page text, about $0.07 per search)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Maximum page context length (characters)</span>
+            <span class="with-note">
+              <input id="max-context" type="number" min="5000" step="5000" />
+              <span id="max-context-tokens" class="field-note" data-no-i18n></span>
+            </span>
+          </label>
         </div>
       </section>
 

@@ -1358,7 +1358,13 @@ body {
 
 /* The narrowest panel: keep the whole bar visible. */
 @media (max-width: 345px) {
-  .ctx-pill .ico {
+  .ctx-pill .ico,
+  .model-pill .ico {
     display: none;
+  }
+
+  .model-pill {
+    min-width: 30px;
+    margin-right: 0;
   }
 }

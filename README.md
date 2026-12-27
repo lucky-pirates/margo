@@ -28,7 +28,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - **Lock button** in the top-left corner of the panel locks your API keys right away; the panel then asks for the password again.
 - **Unlock with Windows Hello or Touch ID** instead of typing the password (fingerprint, face or the PIN of your computer).
 - **Settings sync** between computers through your browser account. API keys are synced **only when protected by a password**.
-- **Chat history sync** through a folder you choose (e.g. OneDrive or Dropbox).
+- **Chat history sync** through a folder you choose (e.g. OneDrive or Dropbox), optionally **encrypted** with your password, and export of all chats to a readable file.
 
 ## Privacy and security
 
@@ -36,6 +36,7 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - If privacy matters to you, take a look at [routstr-confidential](https://github.com/jooray/routstr-confidential/). [Routstr](https://routstr.com/) is one of the providers in the settings: you pay per request in bitcoin, with no account.
 - API keys are encrypted with AES-GCM. With a password, the key is derived from it (PBKDF2, 600,000 iterations) and kept only in the browser's session memory once unlocked.
 - Windows Hello / Touch ID unlock uses a passkey with the WebAuthn PRF extension: the operating system releases a secret only after you confirm, and that secret encrypts a copy of the key. The copy stays on that computer and is never synced; the password keeps working.
+- An encrypted history folder uses AES-GCM with a random key. The folder holds that key encrypted with your password (PBKDF2), so another computer needs only the password. If you forget it, the files cannot be opened. All computers need Margo 1.1.0 or newer.
 - Each key is sent only to its own provider. Settings exports never contain keys or chat history.
 - Full privacy policy: [PRIVACY.md](PRIVACY.md).
 - Page content, subtitles and files are passed to the model as marked, untrusted data, so that instructions hidden in a page are less likely to steer the answer. Margo also warns you when content looks like such an attempt. No filter catches everything, so check important answers.
@@ -78,6 +79,9 @@ src/lib/selection.js       actions of the selected text menu
 src/lib/page-context.js    reading the page and YouTube subtitles
 src/lib/markdown.js        safe rendering of answers
 src/lib/storage.js         settings, sync and history
+src/lib/history-folder.js  chat history in a synced folder
+src/lib/history-crypto.js  encryption of that folder
+src/lib/export-chats.js    chats as readable text
 src/lib/i18n.js            English and Slovak texts
 ```
 

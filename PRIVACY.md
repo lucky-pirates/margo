@@ -24,8 +24,8 @@ The AI providers process this data under their own privacy policies. Margo sends
 ## What is stored, and where
 
 - **Settings, chat history and API keys** are stored in your browser's extension storage on your computer. API keys are encrypted (AES-GCM); with a password the encryption key is derived from it (PBKDF2) and never stored in readable form.
-- **Settings sync (optional, on by default):** settings are copied through your browser account's extension sync (chrome.storage.sync), handled by your browser vendor. API keys are synced only when they are protected by a password, and only in encrypted form. The password is never synced.
-- **History folder (optional):** if you choose a folder, every chat is saved there as a file so that you can sync it yourself (e.g. with OneDrive or Dropbox). These files are not encrypted.
+- **Settings sync (optional, on by default):** settings are copied through your browser account's extension sync (chrome.storage.sync), handled by your browser vendor. API keys, and the key of an encrypted history folder, are synced only when they are protected by a password, and only in encrypted form. The password is never synced.
+- **History folder (optional):** if you choose a folder, every chat is saved there as a file so that you can sync it yourself (e.g. with OneDrive or Dropbox). You can have these files encrypted (AES-GCM) with the password of your API keys; this is off by default. The folder then also holds the key of the history, itself encrypted with your password. File names, sizes and times stay visible, and the copy of the history in your browser is not encrypted.
 - **Windows Hello / Touch ID (optional):** a passkey on your computer unlocks a locally stored, encrypted copy of the key. It never leaves your computer.
 
 You can delete the history and the keys at any time in the settings, or by removing the extension.

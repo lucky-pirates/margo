@@ -316,7 +316,23 @@
           </div>
           <p id="history-folder-state" class="hint" data-no-i18n></p>
           <p id="info-folder" class="hint hidden">Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer.</p>
-          <p class="hint">Chats in the folder are not encrypted, including the page content you shared with the AI.</p>
+          <div id="history-encrypt-line" class="hidden">
+            <label class="field">
+              <span>Encrypt the history in the folder <button type="button" class="info" data-info="info-encrypt" aria-label="More information" title="More information">?</button></span>
+              <input id="history-encrypt" class="switch" type="checkbox" role="switch" />
+            </label>
+            <p id="info-encrypt" class="hint hidden">Uses the same password as your API keys. On another computer pick the same folder and enter the password once. Install Margo 1.1.0 or newer on all your computers: older versions cannot read the encrypted chats and keep saving theirs unencrypted. OneDrive or Dropbox may keep earlier unencrypted versions of the files in its recycle bin and version history. File names, sizes and times stay visible. The history kept in this browser is not encrypted.</p>
+            <p id="history-encrypt-state" class="hint" data-no-i18n></p>
+            <div id="history-unlock" class="hidden row">
+              <input id="history-password" type="password" placeholder="Password" autocomplete="current-password" />
+              <button id="history-unlock-btn" class="primary">Unlock</button>
+              <button id="history-start-again" class="small danger">I forgot the password</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>Export chats to a readable file</span>
+            <div class="row"><button id="export-chats" class="small">Export chats</button></div>
+          </div>
           <div class="field">
             <span>Delete history</span>
             <div class="row"><button id="clear-history" class="small danger">Clear the whole chat history</button></div>

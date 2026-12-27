@@ -167,6 +167,8 @@ const SK = {
   'Auto (OpenRouter picks the model)': 'Auto (OpenRouter vyberie model)',
   'Could not find the active tab.': 'Nenašiel som aktívnu kartu.',
   'This page (an internal browser page) cannot be read.': 'Z tejto stránky (interná stránka prehliadača) sa nedá čítať.',
+  'Jump to {time} in the video': 'Skočiť na {time} vo videu',
+  'Could not jump in the video: {error}': 'Vo videu sa nepodarilo skočiť: {error}',
   'Could not load the video subtitles, using only the video description.':
     'Titulky k videu sa nepodarilo načítať, použijem len popis videa.',
   'The page is long, I used its beginning.': 'Stránka je dlhá, použil som jej začiatok.',
@@ -194,7 +196,8 @@ const SK = {
   'Click a button to edit it. The switch shows or hides it in the panel.':
     'Kliknutím tlačidlo upravíš. Prepínač ho v paneli zobrazí alebo skryje.',
   'only on YouTube': 'len na YouTube',
-  'Reads the subtitles: turns them on for a moment and off again.': 'Prečíta titulky: na chvíľu ich zapne a zase vypne.',
+  'Reads the subtitles: turns them on for a moment and off again. The answer contains times; click one to jump there in the video.':
+    'Prečíta titulky: na chvíľu ich zapne a zase vypne. V odpovedi sú časy, kliknutím na čas skočíš na dané miesto vo videu.',
   'Instruction for the AI': 'Inštrukcia pre AI',
   'Data and sync': 'Dáta a synchronizácia',
   'Sync through your browser account': 'Synchronizovať cez účet v prehliadači',

@@ -38,6 +38,7 @@ import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-contex
 import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
+import { TIMES_RULE, linkTimes, onTimeClick, jumpToTime, videoIdOf } from '../lib/video-times.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
 import { onSelectionRequest } from '../lib/selection.js';
 import { $, today, downloadText } from '../ui/dom.js';
@@ -822,6 +823,7 @@ function plainText(md) {
     .replace(/```[\s\S]*?```/g, ` (${t('code sample')}) `)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\d{1,3}:\d{2}[\d:\s,;–—-]*\]/g, ' ') // times in a video
     .replace(URL_RE, ' ')
     .replace(PATH_RE, ' ')
     .replace(LONG_FILE_RE, ' ')
@@ -939,6 +941,18 @@ function fillAssistant(node, msg) {
   node.append(renderResponseFoot(msg, r));
 }
 
+/** The video an answer is about: from the question before it, or from the last one that shared a page. */
+function videoFor(msg) {
+  const msgs = state.conv.messages;
+  for (let i = msgs.indexOf(msg) - 1; i >= 0; i--) {
+    const c = msgs[i].context;
+    if (!c || c.kind === 'selection') continue;
+    const id = c.kind === 'youtube' && videoIdOf(c.url);
+    return id ? { id, duration: c.duration } : null;
+  }
+  return null;
+}
+
 function fillResponseBody(body, msg, r) {
   body.textContent = '';
   if (msg.note) body.append(el('div', { class: 'resp-note' }, msg.note));
@@ -972,6 +986,8 @@ function fillResponseBody(body, msg, r) {
   }
   const content = el('div');
   content.innerHTML = renderMarkdown(r.content);
+  const video = videoFor(msg);
+  if (video) linkTimes(content, video);
   body.append(...content.childNodes);
   if (r.sources?.length) {
     body.append(
@@ -1132,6 +1148,7 @@ function userText(msg, includeContext, nonce) {
       if (ctx.text) parts.push(wrapUntrusted(nonce, 'text around the selection', ctx.text, { title: ctx.title, url: ctx.url }));
     } else if (includeContext) {
       parts.push(wrapUntrusted(nonce, ctx.kind === 'youtube' ? 'video' : 'page', ctx.text, { title: ctx.title, url: ctx.url }));
+      if (ctx.timed) parts.push(TIMES_RULE);
     } else {
       parts.push(`(The page "${ctx.title}", ${ctx.url}, was shared earlier in this conversation.)`);
     }
@@ -1331,6 +1348,7 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
         language: state.settings.language === 'auto' ? 'en' : state.settings.language,
       });
       context = { kind: ctx.kind, title: ctx.title, url: ctx.url, text: ctx.text, selection: ctx.selection };
+      if (ctx.kind === 'youtube') Object.assign(context, { duration: ctx.duration, timed: ctx.timed });
       if (ctx.note) notes.push(ctx.note);
     } catch (err) {
       notes.push(t('Could not read the page content: {error}', { error: err.message }));
@@ -1698,6 +1716,10 @@ async function init() {
     if (!state.settings.autoSpeak) stopSpeaking();
     renderToggles();
   });
+
+  onTimeClick($('messages'), (videoId, seconds) =>
+    jumpToTime(videoId, seconds).catch((err) => toast(t('Could not jump in the video: {error}', { error: err.message }))),
+  );
 
   $('btn-attach').addEventListener('click', () => $('file-input').click());
   $('file-input').addEventListener('change', (e) => {

@@ -762,7 +762,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 52px;
+  /* In a narrow panel the model name gets shorter, so the bar never runs off the edge. */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 55%;
   padding: 4px 8px 4px 5px;
   border-radius: 999px;
@@ -1373,15 +1375,9 @@ body {
   margin-bottom: 4px;
 }
 
-/* The narrowest panel: keep the whole bar visible. */
-@media (max-width: 345px) {
-  .ctx-pill .ico,
-  .model-pill .ico {
+/* In a narrow panel the icon alone stands for "This page", so the model name has room. */
+@media (max-width: 420px) {
+  #ctx-label {
     display: none;
-  }
-
-  .model-pill {
-    min-width: 30px;
-    margin-right: 0;
   }
 }

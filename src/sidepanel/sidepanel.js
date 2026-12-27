@@ -39,7 +39,8 @@ import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
-import { onSelectionRequest } from '../lib/selection.js';
+import { onPanelRequest } from '../lib/selection.js';
+import { YOUTUBE, shortcutButton, shortcutKeys } from '../lib/shortcuts.js';
 import { $, today, downloadText } from '../ui/dom.js';
 
 
@@ -61,6 +62,9 @@ const state = {
   attachments: [], // pending attachments for the next message
   quote: null, // text selected on a page that the next question is about
   selectionQueue: null, // selection menu request waiting for a running answer or for unlocking
+  shortcutQueue: null, // keyboard shortcut waiting for unlocking
+  shortcutBusy: false, // a shortcut is being carried out
+  shortcutKeys: [], // keys of the shortcuts that run a button
   picker: { mode: 'select', msg: null, anchor: null },
   recognition: null, // browser dictation in progress
   transcribing: false, // AI dictation waiting for the text
@@ -268,8 +272,18 @@ async function setChatModel(entry) {
 
 // ---------------------------------------------------------------- pills, context, reasoning
 
+const runButton = (b) => send(b.prompt, { label: b.name, forceContext: b.useContext !== false, model: b.model });
+const runYoutube = () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true, model: state.settings.youtubeModel });
+
+/** The button's tooltip, with the keys that run it on the last line. */
+function withKeys(text, id) {
+  const keys = state.shortcutKeys.filter((key, slot) => key && shortcutButton(state.settings, slot) === id);
+  return [text, keys.join(', ')].filter(Boolean).join('\n\n');
+}
+
 async function renderQuickButtons() {
   const box = $('quick-buttons');
+  state.shortcutKeys = (await shortcutKeys()).buttons;
   let tab = null;
   if (state.settings.youtubeButton !== false) {
     try {
@@ -284,8 +298,8 @@ async function renderQuickButtons() {
       'button',
       {
         class: 'yt',
-        title: t('Reads the video subtitles (turns them on for a moment and off again) and summarizes the content'),
-        onclick: () => send(state.settings.youtubePrompt, { label: t('Summarize video'), forceContext: true, model: state.settings.youtubeModel }),
+        title: withKeys(t('Reads the video subtitles (turns them on for a moment and off again) and summarizes the content'), YOUTUBE),
+        onclick: runYoutube,
       },
       t('Summarize video'),
     );
@@ -302,8 +316,8 @@ async function renderQuickButtons() {
       el(
         'button',
         {
-          title: b.prompt,
-          onclick: () => send(b.prompt, { label: b.name, forceContext: b.useContext !== false, model: b.model }),
+          title: withKeys(b.prompt, b.id),
+          onclick: () => runButton(b),
         },
         b.name,
       ),
@@ -508,6 +522,47 @@ async function runSelection(request) {
 
 function runQueuedSelection() {
   if (state.selectionQueue) runSelection(state.selectionQueue);
+}
+
+// ---------------------------------------------------------------- keyboard shortcuts
+
+const SHORTCUT_WAIT = 60000; // unlocking later than this no longer runs the shortcut
+
+/** Runs a button by its shortcut, the same as a click on it. Pressed while an answer is being written, it does nothing. */
+async function runShortcut(request) {
+  if (state.shortcutBusy) return;
+  if (state.running.size) {
+    toast(t('Wait until the answer is finished.'));
+    return;
+  }
+  state.shortcutBusy = true; // a second press must not send (and bill) the same question again
+  try {
+    const id = shortcutButton(state.settings, request.shortcut);
+    const button = state.settings.buttons.find((b) => b.id === id);
+    if (id === YOUTUBE && !isYouTubeVideo((await getActiveTab())?.url)) {
+      toast(t('This shortcut summarizes a video. Open one on YouTube first.'));
+      return;
+    }
+    if (id !== YOUTUBE && !button?.prompt?.trim()) {
+      toast(t('This shortcut has no button. Choose one in the settings.'));
+      return;
+    }
+    $('history').classList.add('hidden');
+    if (!(await refreshLockState(ownModel(button ? button.model : state.settings.youtubeModel)))) {
+      state.shortcutQueue = request;
+      $('unlock-password').focus();
+      return;
+    }
+    await (button ? runButton(button) : runYoutube());
+  } finally {
+    state.shortcutBusy = false;
+  }
+}
+
+function runQueuedShortcut() {
+  const request = state.shortcutQueue;
+  state.shortcutQueue = null;
+  if (request && Date.now() - request.at < SHORTCUT_WAIT) runShortcut(request);
 }
 
 // ---------------------------------------------------------------- voice input
@@ -1804,7 +1859,11 @@ async function init() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.vault) refreshLockState();
     if (area === 'session' && changes.vaultKey) {
-      refreshLockState().then((ok) => ok && runQueuedSelection());
+      refreshLockState().then((ok) => {
+        if (!ok) return;
+        runQueuedSelection();
+        runQueuedShortcut();
+      });
       if (changes.vaultKey.newValue && state.folderLocked) syncHistoryFolder();
     }
   });
@@ -1821,7 +1880,7 @@ async function init() {
   speechSynthesis.getVoices();
   speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
 
-  chrome.windows.getCurrent().then((win) => onSelectionRequest(win.id, runSelection));
+  chrome.windows.getCurrent().then((win) => onPanelRequest(win.id, (request) => ('shortcut' in request ? runShortcut(request) : runSelection(request))));
 
   // Locked keys: start in the password field; after a successful unlock doUnlock() focuses the input.
   // With Windows Hello / Touch ID turned on, ask for it right away.

@@ -598,3 +598,25 @@ input.switch:focus-visible {
 #history-unlock {
   margin-bottom: 12px;
 }
+
+/* A keyboard shortcut: the button it runs on the left, its keys on the right. */
+.field.shortcut {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* The lists end at the same place although the keys differ in width. */
+.shortcut .keys {
+  min-width: 92px;
+  text-align: right;
+}
+
+kbd {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--bg2);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+}

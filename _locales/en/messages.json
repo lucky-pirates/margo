@@ -7,5 +7,14 @@
   },
   "openApp": {
     "message": "Open Margo"
+  },
+  "runButton1": {
+    "message": "Run button 1 (chosen in the Margo settings)"
+  },
+  "runButton2": {
+    "message": "Run button 2 (chosen in the Margo settings)"
+  },
+  "runButton3": {
+    "message": "Run button 3 (chosen in the Margo settings)"
   }
 }

@@ -54,6 +54,27 @@
         "default": "Alt+S"
       },
       "description": "__MSG_openApp__"
+    },
+    "run-button-1": {
+      "suggested_key": {
+        "default": "Alt+1",
+        "linux": "Alt+Shift+1"
+      },
+      "description": "__MSG_runButton1__"
+    },
+    "run-button-2": {
+      "suggested_key": {
+        "default": "Alt+2",
+        "linux": "Alt+Shift+2"
+      },
+      "description": "__MSG_runButton2__"
+    },
+    "run-button-3": {
+      "suggested_key": {
+        "default": "Alt+3",
+        "linux": "Alt+Shift+3"
+      },
+      "description": "__MSG_runButton3__"
     }
   },
   "short_name": "Margo",

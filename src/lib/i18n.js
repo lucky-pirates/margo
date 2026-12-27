@@ -154,6 +154,20 @@ const SK = {
   'Click a button to edit it. The first four are right in the menu, the others under “More”; the arrows change the order.':
     'Tlačidlo upravíš kliknutím. Prvé štyri sú priamo v menu, ostatné pod „Viac“, poradie zmeníš šípkami.',
 
+  // ---- keyboard shortcuts
+  'Keyboard shortcuts': 'Klávesové skratky',
+  'Open the panel': 'Otvoriť panel',
+  'A shortcut opens the panel and runs the button right away. The browser keeps the keys, so you change them on its own page.':
+    'Skratka otvorí panel a hneď spustí tlačidlo. Klávesy má na starosti prehliadač, preto ich zmeníš na jeho vlastnej stránke.',
+  'Change the keys': 'Zmeniť klávesy',
+  'Button for shortcut {n}': 'Tlačidlo pre skratku {n}',
+  'Button {n} in the panel ({name})': '{n}. tlačidlo v paneli ({name})',
+  'Button {n} in the panel (none now)': '{n}. tlačidlo v paneli (teraz žiadne)',
+  'not set': 'nenastavené',
+  'Wait until the answer is finished.': 'Počkaj, kým sa odpoveď dokončí.',
+  'This shortcut summarizes a video. Open one on YouTube first.': 'Táto skratka zhrnie video. Najprv nejaké otvor na YouTube.',
+  'This shortcut has no button. Choose one in the settings.': 'Táto skratka nemá tlačidlo. Vyber ho v nastaveniach.',
+
   // ---- library messages
   'Unknown provider: {provider}': 'Neznámy poskytovateľ: {provider}',
   'Custom API': 'Vlastné API',

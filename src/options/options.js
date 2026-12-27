@@ -53,6 +53,7 @@ import {
   SEARCH_ENGINES,
 } from '../lib/providers.js';
 import { allLanguages } from '../lib/languages.js';
+import { SLOTS, YOUTUBE, chosenButton, defaultButton, shortcutKeys } from '../lib/shortcuts.js';
 
 let settings;
 let saveTimer;
@@ -68,6 +69,7 @@ let pending = {};
 function saveSoon(patch) {
   Object.assign(settings, patch);
   Object.assign(pending, patch);
+  if (patch.buttons) renderShortcuts(); // names and order of the buttons
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     const toSave = pending;
@@ -719,6 +721,60 @@ function initSelectionMenu() {
   });
 }
 
+// ---------------------------------------------------------------- keyboard shortcuts
+
+/** One row per shortcut: which button it runs, and its keys. */
+function renderShortcuts() {
+  const box = $('shortcut-buttons');
+  box.textContent = '';
+  for (let slot = 0; slot < SLOTS; slot++) {
+    const row = document.createElement('label');
+    row.className = 'field shortcut';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', t('Button for shortcut {n}', { n: slot + 1 }));
+    const first = defaultButton(settings, slot);
+    const byPosition = first
+      ? t('Button {n} in the panel ({name})', { n: slot + 1, name: first.name })
+      : t('Button {n} in the panel (none now)', { n: slot + 1 });
+    select.append(
+      new Option(byPosition, ''),
+      ...settings.buttons.map((b) => new Option(b.name || t('Button name'), b.id)),
+      new Option(`${t('Summarize video')} (YouTube)`, YOUTUBE),
+    );
+    select.value = chosenButton(settings, slot) ?? '';
+    select.addEventListener('change', () => {
+      const shortcutButtons = Array.from({ length: SLOTS }, (_, i) => settings.shortcutButtons?.[i] ?? null);
+      shortcutButtons[slot] = select.value || null;
+      saveSoon({ shortcutButtons });
+    });
+    const keys = document.createElement('span');
+    keys.className = 'keys';
+    row.append(select, keys);
+    box.append(row);
+  }
+  renderShortcutKeys();
+}
+
+async function renderShortcutKeys() {
+  const { open, buttons } = await shortcutKeys();
+  const show = (node, key) => {
+    const k = document.createElement(key ? 'kbd' : 'span');
+    if (!key) k.className = 'field-note';
+    k.textContent = key || t('not set');
+    node.replaceChildren(k);
+  };
+  show($('shortcut-open'), open);
+  document.querySelectorAll('#shortcut-buttons .keys').forEach((node, slot) => show(node, buttons[slot]));
+}
+
+function initShortcuts() {
+  renderShortcuts();
+  $('change-shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' })); // Edge opens its own edge:// page
+  // Back from the browser's shortcuts page.
+  document.addEventListener('visibilitychange', () => !document.hidden && renderShortcutKeys());
+  window.addEventListener('focus', renderShortcutKeys);
+}
+
 // ---------------------------------------------------------------- vault
 
 async function renderVault() {
@@ -1258,6 +1314,7 @@ async function init() {
   initTts();
   initButtons();
   initSelectionMenu();
+  initShortcuts();
   initVault();
   initHistory();
   await renderVault();

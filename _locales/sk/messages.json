@@ -7,5 +7,14 @@
   },
   "openApp": {
     "message": "Otvoriť Margo"
+  },
+  "runButton1": {
+    "message": "Spustiť tlačidlo 1 (vyberieš ho v nastaveniach Margo)"
+  },
+  "runButton2": {
+    "message": "Spustiť tlačidlo 2 (vyberieš ho v nastaveniach Margo)"
+  },
+  "runButton3": {
+    "message": "Spustiť tlačidlo 3 (vyberieš ho v nastaveniach Margo)"
   }
 }

@@ -769,10 +769,8 @@ async function renderProviders(st) {
   const usable = st.exists && (st.mode === 'local' || st.unlocked);
   const keys = usable ? (await getKeys()) || {} : {};
   if (run !== providersRender) return; // a newer render started meanwhile
-  const unused = $('providers-unused');
-  const open = new Set([...document.querySelectorAll('#providers-section .provider[open]')].map((d) => d.dataset.provider));
+  const open = new Set([...box.querySelectorAll('.provider[open]')].map((d) => d.dataset.provider));
   box.textContent = '';
-  unused.textContent = '';
   const el = (tag, props = {}, ...kids) => {
     const n = Object.assign(document.createElement(tag), props);
     n.append(...kids.filter(Boolean));
@@ -869,12 +867,8 @@ async function renderProviders(st) {
         body.append(rm);
       }
     }
-    // Only the providers in use are listed right away; the rest wait under "Other providers".
-    const custom = info.editableUrl && p !== 'ollama' && settings.providers?.[p]?.baseUrl;
-    const inUse = p === 'openrouter' || keys[p] || custom || settings.favoriteModels.some((f) => f.provider === p);
-    (inUse ? box : unused).append(details);
+    box.append(details);
   }
-  $('providers-more').classList.toggle('hidden', !unused.childElementCount);
   speechModelCache.clear();
   renderSpeechEngines();
 }

@@ -9,8 +9,18 @@ import {
   newId,
   deleteAllConversations,
   syncHistory,
+  listConversations,
 } from '../lib/storage.js';
-import { getFolder, setFolder, forgetFolder, folderAccess } from '../lib/history-folder.js';
+import {
+  getFolder,
+  setFolder,
+  forgetFolder,
+  folderAccess,
+  folderEncryption,
+  setFolderEncryption,
+  folderPasswordChanged,
+} from '../lib/history-folder.js';
+import { chatsToMarkdown } from '../lib/export-chats.js';
 import {
   vaultStatus,
   setupVault,
@@ -879,7 +889,10 @@ function initVault() {
     const b = $('new-password2').value;
     if (a.length < 6) return alertInline(t('The password must have at least 6 characters.'));
     if (a !== b) return alertInline(t('The passwords do not match.'));
+    const { exists } = await vaultStatus();
     await setupVault(a);
+    if (exists) await folderPasswordChanged().catch((err) => console.warn('Margo: the history key was not updated', err));
+    await folderEncryption(a).catch(() => {}); // a folder encrypted on another computer with the same password
     $('new-password').value = $('new-password2').value = '';
     renderVault();
   });
@@ -888,7 +901,9 @@ function initVault() {
     renderVault();
   });
   const doUnlock = async () => {
-    const ok = await unlock($('unlock-password').value);
+    const password = $('unlock-password').value;
+    const ok = await unlock(password);
+    if (ok) await folderEncryption(password).catch(() => {});
     $('unlock-password').value = '';
     if (!ok) $('unlock-password').placeholder = t('Wrong password');
     renderVault();
@@ -1008,15 +1023,80 @@ async function renderHistoryFolder() {
   $('history-folder-pick').textContent = folder ? t('Choose another folder') : t('Choose folder');
   $('history-folder-sync').classList.toggle('hidden', !folder);
   $('history-folder-forget').classList.toggle('hidden', !folder);
+  $('history-encrypt-line').classList.toggle('hidden', !folder);
+  if (folder) await renderEncryption();
+}
+
+async function renderEncryption() {
+  const vault = await vaultStatus();
+  const hasPassword = vault.mode === 'password';
+  let on = true;
+  let locked = null;
+  let text;
+  try {
+    ({ on, locked } = await folderEncryption());
+    if (locked === 'no-password') text = t('🔒 The history in the folder is encrypted. Set a password in AI and models first, best the same one as on your other computer.');
+    else if (locked === 'password') text = t('🔒 The history in the folder is encrypted with another password. Enter the password of the computer where you turned the encryption on or last changed it.');
+    else if (locked) text = t('🔒 The history in the folder is encrypted. It syncs only while the API keys are unlocked.');
+    else if (on) text = t('🔒 Chats in the folder are encrypted. If you forget the password, nobody can open the files.');
+    else if (!hasPassword) text = t('Chats in the folder are not encrypted, including the page content you shared with the AI. To encrypt them, set a password in AI and models first.');
+    else text = t('Chats in the folder are not encrypted, including the page content you shared with the AI.');
+  } catch (err) {
+    text = `⚠ ${err.message}`;
+    locked = 'error';
+  }
+  $('history-encrypt').checked = on;
+  $('history-encrypt').disabled = !!locked || !hasPassword;
+  $('history-encrypt-state').textContent = text;
+  $('history-unlock').classList.toggle('hidden', !(locked === 'password' || locked === 'locked' || (!on && hasPassword && !vault.unlocked)));
+  $('history-start-again').classList.toggle('hidden', locked !== 'password');
+  if (!on && hasPassword && !vault.unlocked) $('history-encrypt').disabled = true;
+}
+
+/** Shows the result of a sync; `done` is the message when everything went well. */
+function showSyncResult({ synced, unreadable }, done) {
+  if (unreadable) $('history-status').textContent = t('⚠ Files in the folder that could not be read or converted: {n}. They were left as they are.', { n: unreadable });
+  else $('history-status').textContent = synced ? done : '';
 }
 
 async function syncFolderNow() {
   try {
     if ((await folderAccess(await getFolder(), true)) !== 'granted') return;
-    await syncHistory();
-    $('history-status').textContent = t('History synced with the folder.');
+    showSyncResult(await syncHistory(), t('History synced with the folder.'));
   } catch (err) {
     $('history-status').textContent = err.message;
+  }
+  renderHistoryFolder();
+}
+
+/** Turns the encryption on or off and converts the files. */
+async function changeEncryption(on, startAgain = false) {
+  const box = $('history-encrypt');
+  try {
+    if ((await folderAccess(await getFolder(), true)) !== 'granted') return;
+    box.disabled = true;
+    $('history-status').textContent = on ? t('Encrypting the history… Keep this page open.') : t('Decrypting the history… Keep this page open.');
+    await setFolderEncryption(on, startAgain);
+    showSyncResult(await syncHistory(), on ? t('The history in the folder is encrypted ✓') : t('The history in the folder is no longer encrypted.'));
+  } catch (err) {
+    $('history-status').textContent = `⚠ ${err.message}`;
+  } finally {
+    await renderHistoryFolder();
+  }
+}
+
+async function unlockHistory() {
+  const input = $('history-password');
+  const password = input.value;
+  input.value = '';
+  try {
+    const { unlocked } = await vaultStatus();
+    const opened = unlocked || (await unlock(password));
+    const { locked } = opened ? await folderEncryption(password) : { locked: 'locked' };
+    input.placeholder = opened && (!locked || !unlocked) ? t('Password') : t('Wrong password');
+    if (!locked) return syncFolderNow();
+  } catch (err) {
+    $('history-status').textContent = `⚠ ${err.message}`;
   }
   renderHistoryFolder();
 }
@@ -1038,6 +1118,26 @@ function initHistory() {
     await forgetFolder();
     $('history-status').textContent = '';
     renderHistoryFolder();
+  });
+  $('history-encrypt').addEventListener('change', (e) => {
+    const on = e.target.checked;
+    const question = on
+      ? t('Encrypt all chats in the folder with the password of your API keys?\n\nIf you forget the password, nobody can open the files. Only the history kept in the browser stays.')
+      : t('Decrypt all chats in the folder? Anyone with access to the folder will be able to read them.');
+    if (confirm(question)) changeEncryption(on);
+    else e.target.checked = !on;
+  });
+  $('history-unlock-btn').addEventListener('click', unlockHistory);
+  $('history-password').addEventListener('keydown', (e) => e.key === 'Enter' && unlockHistory());
+  $('history-start-again').addEventListener('click', () => {
+    if (confirm(t('Start again with the password of this computer?\n\nChats from this browser are encrypted again. Chats that are only in the folder stay unreadable, unless another computer that can still open them syncs again.'))) {
+      changeEncryption(true, true);
+    }
+  });
+  $('export-chats').addEventListener('click', async () => {
+    const chats = await listConversations();
+    if (!chats.length) $('history-status').textContent = t('History is empty.');
+    else downloadText(chatsToMarkdown(chats), `margo-chats-${today()}.md`, 'text/markdown;charset=utf-8');
   });
   $('clear-history').addEventListener('click', async () => {
     if (!confirm(t('Really delete the whole chat history?'))) return;
@@ -1164,7 +1264,9 @@ async function init() {
   // Without keys Margo cannot answer, so a new user starts there.
   showSection((await vaultStatus()).exists ? 'general' : 'ai');
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'session' || (area === 'local' && changes.vault)) renderVault();
+    if (area !== 'session' && !(area === 'local' && changes.vault)) return;
+    renderVault();
+    renderHistoryFolder();
   });
 }
 

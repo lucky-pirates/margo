@@ -124,7 +124,7 @@
 
         <div id="spending" class="card">
           <h3>Spending <button type="button" class="info" data-info="info-spending" aria-label="More information" title="More information">?</button></h3>
-          <p id="info-spending" class="hint hidden">The sum of the prices shown under the answers on this computer, web search included. Dictation and reading aloud through an AI provider are not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.</p>
+          <p id="info-spending" class="hint hidden">The sum of the prices shown under the answers on this computer, web search included. Reading aloud by a paid voice is included from version 1.2.0 on: OpenRouter reports its exact price, for OpenAI and Azure Margo estimates it from their price lists and marks it with ≈ (a free allowance at Azure is not taken into account). Dictation through an AI provider is not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.</p>
           <div id="spending-totals" class="totals" data-no-i18n></div>
           <table id="spending-models" class="spending" data-no-i18n></table>
           <p id="spending-unknown" class="hint" data-no-i18n></p>
@@ -310,6 +310,17 @@
             <input id="tts-rate" type="range" min="0.5" max="2" step="0.1" />
           </label>
           <button id="tts-test" class="small">▶ Try it</button>
+          <div id="tts-keep" class="hidden">
+            <label class="field">
+              <span>Keep the audio <button type="button" class="info" data-info="info-audio" aria-label="More information" title="More information">?</button></span>
+              <select id="audio-keep">
+                <option value="chat">Permanently, with the conversation</option>
+                <option value="session">Short-term, until the browser is closed</option>
+              </select>
+            </label>
+            <p id="info-audio" class="hint hidden">Kept audio can be played again or saved as MP3 without paying again. Permanent audio stays until you delete the conversation. When a history folder is set, it is saved there too, encrypted if the folder is encrypted. A change applies to new audio; what is already kept permanently stays.</p>
+            <p id="audio-size" class="hint" data-no-i18n></p>
+          </div>
         </div>
       </section>
 
@@ -346,7 +357,7 @@
             </div>
           </div>
           <p id="history-folder-state" class="hint" data-no-i18n></p>
-          <p id="info-folder" class="hint hidden">Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer.</p>
+          <p id="info-folder" class="hint hidden">Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file, with the audio of answers read by a paid voice, and loads chats from your other computers. Pick the same folder on each computer.</p>
           <div id="history-encrypt-line" class="hidden">
             <label class="field">
               <span>Encrypt the history in the folder <button type="button" class="info" data-info="info-encrypt" aria-label="More information" title="More information">?</button></span>

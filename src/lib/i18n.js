@@ -10,6 +10,22 @@ const SK = {
   'To the folder {name}': 'Do priečinka {name}',
   'To the downloads': 'Do stiahnutých súborov',
   'Opens a preview for printing': 'Otvorí náhľad na tlač',
+  'Already read aloud, saving costs nothing': 'Už prečítané, uloženie nič nestojí',
+  'Paid: the audio is created by {model}': 'Platené: zvuk vytvorí {model}',
+  'The audio is no longer stored.': 'Zvuk už nie je uložený.',
+  'Keep the audio': 'Uchovať zvuk',
+  'Permanently, with the conversation': 'Natrvalo, pri konverzácii',
+  'Short-term, until the browser is closed': 'Krátkodobo, do zatvorenia prehliadača',
+  'Kept audio can be played again or saved as MP3 without paying again. Permanent audio stays until you delete the conversation. When a history folder is set, it is saved there too, encrypted if the folder is encrypted. A change applies to new audio; what is already kept permanently stays.':
+    'Uchovaný zvuk si môžeš znova prehrať alebo uložiť ako MP3 bez ďalšieho platenia. Trvalý zvuk zostane, kým nezmažeš konverzáciu. Ak máš nastavený priečinok s históriou, uloží sa aj tam, a ak je priečinok šifrovaný, uloží sa zašifrovaný. Zmena platí pre nový zvuk; čo je už uchované natrvalo, zostane.',
+  'Permanently kept on this computer: {size} MB': 'Natrvalo uchované na tomto počítači: {size} MB',
+  'Preparing the audio…': 'Pripravujem zvuk…',
+  'This voice did not send the audio as MP3.': 'Tento hlas neposlal zvuk vo formáte MP3.',
+  'reading {cost}': 'čítanie {cost}',
+  'reading aloud': 'čítanie nahlas',
+  'reading aloud {cost}': 'čítanie nahlas {cost}',
+  'Read aloud by {model}: {cost}': 'Prečítal {model}: {cost}',
+  '≈ is an estimate from the price list; the provider does not report the exact price.': '≈ je odhad podľa cenníka, poskytovateľ presnú cenu nehlási.',
   'Folder for Markdown files…': 'Priečinok pre súbory Markdown…',
   'Folder for Markdown files': 'Priečinok pre súbory Markdown',
   'Saved to {folder}: {name}': 'Uložené do {folder}: {name}',
@@ -387,8 +403,8 @@ const SK = {
   'API keys are synced only when they are protected by a password.':
     'API kľúče sa synchronizujú iba vtedy, keď sú chránené heslom.',
   'Sync folder': 'Priečinok na synchronizáciu',
-  'Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file and loads chats from your other computers. Pick the same folder on each computer.':
-    'Vyber priečinok, ktorý sa synchronizuje medzi tvojimi počítačmi, napr. v OneDrive alebo Dropboxe. Margo doň uloží každý chat ako súbor a načíta chaty z tvojich ostatných počítačov. Na každom počítači vyber ten istý priečinok.',
+  'Choose a folder that is synced between your computers, e.g. in OneDrive or Dropbox. Margo saves every chat there as a file, with the audio of answers read by a paid voice, and loads chats from your other computers. Pick the same folder on each computer.':
+    'Vyber priečinok, ktorý sa synchronizuje medzi tvojimi počítačmi, napr. v OneDrive alebo Dropboxe. Margo doň uloží každý chat ako súbor aj so zvukom odpovedí, ktoré prečítal platený hlas, a načíta chaty z tvojich ostatných počítačov. Na každom počítači vyber ten istý priečinok.',
   'Choose folder': 'Vybrať priečinok',
   'Choose another folder': 'Vybrať iný priečinok',
   'Sync now': 'Synchronizovať teraz',
@@ -467,8 +483,8 @@ const SK = {
   'Close to the daily limit. Spent today: {spent}, limit: {limit}.': 'Blíži sa denný limit. Výdavky dnes: {spent}, limit: {limit}.',
   'Monthly limit reached. Spent this month: {spent}, limit: {limit}.': 'Mesačný limit je dosiahnutý. Výdavky tento mesiac: {spent}, limit: {limit}.',
   'Close to the monthly limit. Spent this month: {spent}, limit: {limit}.': 'Blíži sa mesačný limit. Výdavky tento mesiac: {spent}, limit: {limit}.',
-  'The sum of the prices shown under the answers on this computer, web search included. Dictation and reading aloud through an AI provider are not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.':
-    'Súčet cien, ktoré vidíš pri odpovediach na tomto počítači, vrátane vyhľadávania na webe. Diktovanie a čítanie nahlas cez poskytovateľa AI sa nepočítajú. Odpovede spred vzniku tohto prehľadu sú doplnené z uložených chatov. Presné vyúčtovanie nájdeš v účte u poskytovateľa.',
+  'The sum of the prices shown under the answers on this computer, web search included. Reading aloud by a paid voice is included from version 1.2.0 on: OpenRouter reports its exact price, for OpenAI and Azure Margo estimates it from their price lists and marks it with ≈ (a free allowance at Azure is not taken into account). Dictation through an AI provider is not counted. Answers from before this overview existed are taken from the saved chats. The exact bill is in your account at the provider.':
+    'Súčet cien, ktoré vidíš pri odpovediach na tomto počítači, vrátane vyhľadávania na webe. Čítanie nahlas plateným hlasom je zahrnuté od verzie 1.2.0: OpenRouter hlási jeho presnú cenu, pri OpenAI a Azure ju Margo odhadne z ich cenníka a označí znakom ≈ (voľný limit v Azure neberie do úvahy). Diktovanie cez poskytovateľa AI sa nepočíta. Odpovede spred vzniku tohto prehľadu sú doplnené z uložených chatov. Presné vyúčtovanie nájdeš v účte u poskytovateľa.',
   'Daily limit in $ (0 = none)': 'Denný limit v $ (0 = žiadny)',
   'Monthly limit in $ (0 = none)': 'Mesačný limit v $ (0 = žiadny)',
   'The panel warns you at 80% of a limit and again when you reach it. Margo keeps answering.':

@@ -2,7 +2,11 @@
 //   Dictation (speech to text): OpenRouter, OpenAI or the custom OpenAI-compatible API (/audio/transcriptions).
 //   Reading aloud (text to speech): Azure Speech, OpenRouter, OpenAI (/audio/speech) or the custom API.
 import { t } from './i18n.js';
+import { joinMp3 } from './mp3.js';
 import { PROVIDERS, baseUrlFor, bearer } from './providers.js';
+import { readAudioFromFolder, removeAudioFromFolder, writeAudioToFolder } from './history-folder.js';
+import { deleteClips, findClip, storeClip } from './speech-cache.js';
+import { getConversation } from './storage.js';
 
 export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
 
@@ -100,16 +104,35 @@ export function splitForSpeech(text, max = 3000) {
 
 const escXml = (s) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]);
 
-/** Text to speech for one piece of text. Returns an audio Blob (mp3). */
-export async function synthesize(text, { engine, apiKey, settings, signal }) {
-  const rate = settings.ttsRate || 1;
+/** The Azure voice and its SSML around the text; `billed` is the part Azure charges for. */
+function azureRequest(text, settings) {
+  const voice = settings.azureVoice || 'sk-SK-ViktoriaNeural';
+  const pct = Math.round(((settings.ttsRate || 1) - 1) * 100);
+  const billed = `<prosody rate="${pct >= 0 ? '+' : ''}${pct}%">${escXml(text)}</prosody>`;
+  const lang = voice.split('-').slice(0, 2).join('-');
+  return { billed, ssml: `<speak version="1.0" xml:lang="${lang}"><voice name="${escXml(voice)}">${billed}</voice></speak>` };
+}
+
+/** The model that reads aloud, as it is named in the spending overview. */
+export function readingModel(engine, settings) {
+  if (engine === 'azure') {
+    const kind = (settings.azureVoice || '').split(':')[1] || ''; // "en-US-Ava:DragonHDLatestNeural"
+    return /hdflash/i.test(kind) ? 'Neural HD Flash' : /hd/i.test(kind) ? 'Neural HD' : 'Neural';
+  }
+  return settings.ttsModel || defaultSpeechModel('tts', engine);
+}
+
+/** "Azure Speech Neural", "gpt-4o-mini-tts · OpenAI", or only the model for OpenRouter. */
+export function readingLabel(engine, model) {
+  if (engine === 'azure') return `Azure Speech ${model}`;
+  return engine === 'openrouter' ? model : `${model} · ${PROVIDERS[engine]?.name || engine}`;
+}
+
+/** Text to speech for one piece of text. Returns the audio (mp3) and OpenRouter's id of the request: { blob, id }. */
+async function synthesize(text, { engine, apiKey, settings }) {
   if (engine === 'azure') {
     const region = (settings.azureRegion || '').trim();
     if (!region || !apiKey) throw new Error(t('Enter the Azure Speech key and region in the settings.'));
-    const voice = settings.azureVoice || 'sk-SK-ViktoriaNeural';
-    const lang = voice.split('-').slice(0, 2).join('-');
-    const pct = Math.round((rate - 1) * 100);
-    const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${escXml(voice)}"><prosody rate="${pct >= 0 ? '+' : ''}${pct}%">${escXml(text)}</prosody></voice></speak>`;
     const res = await fetch(`https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`, {
       method: 'POST',
       headers: {
@@ -117,35 +140,187 @@ export async function synthesize(text, { engine, apiKey, settings, signal }) {
         'Content-Type': 'application/ssml+xml',
         'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
       },
-      body: ssml,
-      signal,
+      body: azureRequest(text, settings).ssml,
     });
     if (!res.ok) throw await failure(res, 'Azure Speech');
-    return res.blob();
+    return { blob: await res.blob() };
   }
   const base = openAiBase(engine, settings, apiKey);
   const body = {
-    model: settings.ttsModel || defaultSpeechModel('tts', engine),
+    model: readingModel(engine, settings),
     input: text,
     response_format: 'mp3',
-    speed: rate,
+    speed: settings.ttsRate || 1,
   };
   if (settings.ttsAiVoice) body.voice = settings.ttsAiVoice;
   const res = await fetch(`${base}/audio/speech`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...bearer(apiKey) },
     body: JSON.stringify(body),
-    signal,
   });
   if (!res.ok) throw await failure(res, t('Reading aloud'));
-  return res.blob();
+  return { blob: await res.blob(), id: res.headers.get('x-generation-id') };
 }
 
-/** Plays text piece by piece. Returns a stop() function; onEnd runs when done, stopped or failed. */
+// ---------------------------------------------------------------- price of reading aloud
+
+// List prices in $, checked on 2026-12-28. OpenAI and Azure do not say what a request cost.
+const AZURE_PER_CHAR = { Neural: 15 / 1e6, 'Neural HD': 22 / 1e6 };
+const OPENAI_PER_CHAR = { 'tts-1': 15 / 1e6, 'tts-1-hd': 30 / 1e6 };
+const OPENAI_PER_MINUTE = { 'gpt-4o-mini-tts': 0.015 }; // OpenAI's own estimate; it bills audio tokens
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What OpenRouter billed for a request, or null. The record appears a moment after the audio. */
+async function openRouterBill(id, apiKey) {
+  for (const ms of [500, 1500, 3000, 6000, 12000]) {
+    await wait(ms);
+    try {
+      const res = await fetch(`${PROVIDERS.openrouter.baseUrl}/generation?id=${encodeURIComponent(id)}`, { headers: bearer(apiKey) });
+      const { data } = res.ok ? await res.json() : {};
+      // With the user's own provider key, that provider bills the rest.
+      if (typeof data?.total_cost === 'number') return data.total_cost + ((data.is_byok && data.upstream_inference_cost) || 0);
+    } catch {
+      /* try again */
+    }
+  }
+  return null;
+}
+
+/** OpenRouter's list price for a text, only for the models priced purely by its length. */
+async function openRouterListPrice(text, model) {
+  const res = await fetch(`${PROVIDERS.openrouter.baseUrl}/models?output_modalities=speech`);
+  if (!res.ok) return null;
+  const { pricing } = (await res.json()).data?.find((m) => m.id === model) || {};
+  return pricing?.prompt != null && !Number(pricing.completion) ? Number(pricing.prompt) * [...text].length : null;
+}
+
+async function minutesOf(blob) {
+  const audio = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer());
+  return audio.duration / 60;
+}
+
+/** Price of one piece just read: { usd, estimated }; usd is null when it is not known. */
+async function priceOf(text, blob, id, { engine, apiKey, settings }) {
+  const model = readingModel(engine, settings);
+  let usd = null;
+  if (engine === 'openrouter') {
+    const billed = id ? await openRouterBill(id, apiKey) : null;
+    if (billed != null) return { usd: billed, estimated: false };
+    usd = await openRouterListPrice(text, model);
+  } else if (engine === 'azure') {
+    // Azure counts Chinese characters twice.
+    const { billed } = azureRequest(text, settings);
+    const chars = [...billed].length + (billed.match(/\p{Script=Han}/gu) || []).length;
+    if (AZURE_PER_CHAR[model]) usd = chars * AZURE_PER_CHAR[model];
+  } else if (engine === 'openai') {
+    const name = model.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+    if (OPENAI_PER_CHAR[name]) usd = [...text].length * OPENAI_PER_CHAR[name];
+    else if (OPENAI_PER_MINUTE[name]) usd = (await minutesOf(blob)) * OPENAI_PER_MINUTE[name];
+  }
+  return { usd, estimated: usd != null };
+}
+
+// ---------------------------------------------------------------- audio, paid for once
+
+const piecesOf = (text, engine) => splitForSpeech(text, engine === 'openai' ? 3800 : 3000);
+
+/** The same text in the same voice has the same key. */
+async function clipKey(text, { engine, settings }) {
+  const voice = engine === 'azure' ? settings.azureVoice : settings.ttsAiVoice;
+  const address = engine === 'custom' ? baseUrlFor('custom', settings) : '';
+  const id = JSON.stringify([engine, address, readingModel(engine, settings), voice || '', settings.ttsRate || 1, text]);
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Keys of all pieces of a text; an answer remembers them, so its audio is found also after the voice was changed. */
+export const audioKeys = (text, opts) => Promise.all(piecesOf(text, opts.engine).map((part) => clipKey(part, opts)));
+
+/** Audio of one piece from this computer or from the history folder, or null. */
+async function storedClip(key, chat) {
+  const clip = await findClip(key).catch(() => null);
+  if (clip || !chat) return clip;
+  const blob = await readAudioFromFolder(chat, key).catch((err) => console.warn('Margo: the audio in the folder was not read', err));
+  if (!blob) return null;
+  await storeClip({ key, blob, chat }, true, true).catch(() => {});
+  return { key, blob, chat, session: null };
+}
+
+/** Permanent audio needs a chat that still exists; everything else lasts until the browser is closed. */
+async function keepClip(clip, settings) {
+  const permanent = settings.audioKeep !== 'session' && !!clip.chat && !!(await getConversation(clip.chat));
+  if (clip.session && !permanent) return;
+  await storeClip(clip, permanent);
+  if (permanent) await writeAudioToFolder(clip);
+}
+
+const running = new Map();
+
+/**
+ * Audio of one piece: the stored one, else a new one from the provider. A request is never cancelled, because
+ * the provider bills it anyway. opts.onPaid({ usd, estimated }) is called for every new piece once its price is known.
+ */
+async function clipOf(text, opts) {
+  const key = await clipKey(text, opts);
+  if (!running.has(key)) {
+    const keep = (clip) => keepClip(clip, opts.settings).catch((err) => console.warn('Margo: the audio was not stored', err));
+    const job = async () => {
+      const stored = await storedClip(key, opts.chat);
+      if (stored) {
+        if (stored.session) keep(stored); // the setting may be "permanently" by now
+        return stored.blob;
+      }
+      const { blob, id } = await synthesize(text, opts);
+      priceOf(text, blob, id, opts)
+        .catch(() => ({ usd: null, estimated: false }))
+        .then((price) => opts.onPaid?.(price))
+        .catch((err) => console.warn('Margo: the price of reading was not recorded', err));
+      if (!blob.size) throw new Error(t('The audio could not be played.'));
+      await keep({ key, blob, chat: opts.chat, answer: opts.answer });
+      return blob;
+    };
+    running.set(key, job().finally(() => running.delete(key)));
+  }
+  return running.get(key);
+}
+
+/** True when all pieces are stored, so that nothing has to be paid. */
+export async function isAudioStored(keys, chat) {
+  for (const key of keys) if (!(await storedClip(key, chat))) return false;
+  return true;
+}
+
+async function joined(clips) {
+  const file = await joinMp3(clips);
+  if (!file) throw new Error(t('This voice did not send the audio as MP3.'));
+  return file;
+}
+
+/** Stored pieces as one MP3 Blob. */
+export async function storedFile(keys, chat) {
+  const clips = [];
+  for (const key of keys) clips.push(await storedClip(key, chat));
+  if (clips.includes(null)) throw new Error(t('The audio is no longer stored.'));
+  return joined(clips.map((c) => c.blob));
+}
+
+/** The whole text as one MP3 Blob; what is not stored is created (and paid). */
+export async function speechFile(text, opts) {
+  const clips = [];
+  for (const part of piecesOf(text, opts.engine)) clips.push(await clipOf(part, opts));
+  await opts.onComplete?.(await audioKeys(text, opts));
+  return joined(clips);
+}
+
+/**
+ * Plays text piece by piece. Returns a stop() function; onEnd runs when done, stopped or failed.
+ * opts.onComplete(keys) is called when the audio of the whole text is stored.
+ */
 export function playSpeech(text, opts, onEnd, onError) {
-  const ctrl = new AbortController();
   const audio = new Audio();
   let stopped = false;
+  let stopWaiting = null;
   let url = null;
   const cleanup = () => {
     if (url) URL.revokeObjectURL(url);
@@ -153,25 +328,39 @@ export function playSpeech(text, opts, onEnd, onError) {
   };
   (async () => {
     try {
-      const parts = splitForSpeech(text, opts.engine === 'openai' ? 3800 : 3000);
-      let next = synthesize(parts[0], { ...opts, signal: ctrl.signal });
+      const parts = piecesOf(text, opts.engine);
+      let next = clipOf(parts[0], opts);
       for (let i = 0; i < parts.length && !stopped; i++) {
-        const blob = await next;
-        // Fetch the following piece while this one plays.
-        if (i + 1 < parts.length) next = synthesize(parts[i + 1], { ...opts, signal: ctrl.signal });
+        const blob = await Promise.race([next, new Promise((resolve) => (stopWaiting = resolve))]);
         if (stopped) break;
+        if (i === parts.length - 1) audioKeys(text, opts).then(opts.onComplete).catch(() => {});
+        // Fetch the following piece while this one plays.
+        if (i + 1 < parts.length) {
+          next = clipOf(parts[i + 1], opts);
+          next.catch(() => {}); // reported when its turn comes
+        }
         cleanup();
         url = URL.createObjectURL(blob);
         audio.src = url;
-        await audio.play();
-        await new Promise((resolve, reject) => {
-          audio.onended = resolve;
-          audio.onerror = () => reject(new Error(t('The audio could not be played.')));
-          audio.onpause = () => stopped && resolve();
-        });
+        try {
+          await audio.play();
+          await new Promise((resolve, reject) => {
+            audio.onended = resolve;
+            audio.onerror = () => reject(new Error(t('The audio could not be played.')));
+            audio.onpause = () => stopped && resolve();
+          });
+        } catch (err) {
+          // Broken audio must not come back from the store the next time.
+          if (!stopped && audio.error) {
+            const key = await clipKey(parts[i], opts);
+            await deleteClips([key]).catch(() => {});
+            if (opts.chat) await removeAudioFromFolder([{ chat: opts.chat, key }]).catch(() => {});
+          }
+          throw err;
+        }
       }
     } catch (err) {
-      if (!stopped && err.name !== 'AbortError') onError?.(err);
+      if (!stopped) onError?.(err);
     } finally {
       cleanup();
       onEnd?.();
@@ -179,7 +368,7 @@ export function playSpeech(text, opts, onEnd, onError) {
   })();
   return () => {
     stopped = true;
-    ctrl.abort();
+    stopWaiting?.();
     audio.pause();
   };
 }

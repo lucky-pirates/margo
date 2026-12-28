@@ -7,6 +7,7 @@ import {
   getConversation,
   saveConversation,
   deleteConversation,
+  deleteAnswerAudio,
   syncHistory,
 } from '../lib/storage.js';
 import { getFolder, folderAccess, folderEncryption } from '../lib/history-folder.js';
@@ -40,6 +41,8 @@ import {
   spendingWarning,
   hideWarning,
   formatSum,
+  formatReading,
+  recordReading,
   dayKey,
   monthKey,
 } from '../lib/spending.js';
@@ -52,7 +55,8 @@ import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-contex
 import { listTabs, readTabs } from '../lib/tabs.js';
 import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
-import { transcribe, playSpeech } from '../lib/speech.js';
+import { transcribe, playSpeech, audioKeys, isAudioStored, storedFile, speechFile, readingModel, readingLabel } from '../lib/speech.js';
+import { dropShortTerm } from '../lib/speech-cache.js';
 import { TIMES_RULE, linkTimes, onTimeClick, jumpToTime } from '../lib/video-times.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
 import { onPanelRequest } from '../lib/selection.js';
@@ -281,6 +285,7 @@ function placePicker() {
   const left = Math.max(8, Math.min(a.left, window.innerWidth - box.offsetWidth - 8));
   box.style.left = `${left}px`;
   box.style.maxHeight = '';
+  box.style.top = box.style.bottom = '';
   const below = window.innerHeight - a.bottom;
   const openDown = below >= box.offsetHeight + 12 || below > a.top;
   // Never let the menu run off the panel: it gets the free space and scrolls inside.
@@ -325,9 +330,16 @@ function setTabs(tabs) {
 
 // ---------------------------------------------------------------- saving an answer
 
-/** The menu of the save button: a Markdown file or a PDF. */
+/** The menu of the save button: a Markdown file, a PDF, or the audio (stored, or created by a provider's voice). */
 async function openSaveMenu(msg, r, anchor) {
   const folder = await getAnswersFolder();
+  const conv = state.conv;
+  const text = plainText(withoutMarkers(r.content));
+  const engine = readingEngine();
+  // The audio it was read with is offered also when another voice, or that of the browser, is set by now.
+  const own = r.audio && (await isAudioStored(r.audio, conv.id)) ? r.audio : null;
+  const current = !own && engine && text ? await audioKeys(text, readingOptions(engine, conv, r.id)) : null;
+  const stored = own || (current && (await isAudioStored(current, conv.id)) ? current : null);
   state.picker = { mode: 'save', msg, anchor };
   $('picker-title').textContent = t('Save the answer as:');
   showPickerFoot('picker-folder');
@@ -345,6 +357,15 @@ async function openSaveMenu(msg, r, anchor) {
   $('picker-list').replaceChildren(
     row('Markdown', folder ? t('To the folder {name}', { name: folder.name }) : t('To the downloads'), () => saveMarkdown(msg, r)),
     row('PDF', t('Opens a preview for printing'), () => openPdf(r)),
+    stored ? row('MP3', t('Already read aloud, saving costs nothing'), () => saveAudio(conv, msg, r, () => storedFile(stored, conv.id))) : '',
+    !stored && current
+      ? row('MP3', t('Paid: the audio is created by {model}', { model: readingLabel(engine, readingModel(engine, state.settings)) }), () =>
+          saveAudio(conv, msg, r, async () => {
+            const apiKey = ((await getKeys().catch(() => null)) || {})[engine];
+            return speechFile(text, { ...readingOptions(engine, conv, r.id), apiKey });
+          }),
+        )
+      : '',
   );
   $('picker').classList.remove('hidden');
   placePicker();
@@ -368,6 +389,18 @@ async function saveMarkdown(msg, r) {
   }
   downloadText(text, `${base}.md`, 'text/markdown;charset=utf-8');
   toast([failed, t('Saved to the downloads: {name}', { name: `${base}.md` })].filter(Boolean).join('\n'), failed ? 8000 : 3500);
+}
+
+async function saveAudio(conv, msg, r, getFile) {
+  const name = `${fileNameOf(describeAnswer(conv, msg, r, state.modelInfo))}.mp3`;
+  toast(t('Preparing the audio…'), 600000);
+  try {
+    const file = await getFile();
+    downloadText(file, name, file.type);
+    toast(t('Saved to the downloads: {name}', { name }));
+  } catch (err) {
+    toast(err.message, 6000);
+  }
 }
 
 /** The PDF is made by the browser's own printing, from a page with the answer laid out for paper. */
@@ -1103,20 +1136,66 @@ function stopSpeaking() {
   refreshSpeakButtons();
 }
 
+/** The provider that reads aloud, or null for the voices of the browser (they are free and give no file). */
+const readingEngine = () => (['', 'browser'].includes(state.settings.ttsEngine || '') ? null : state.settings.ttsEngine);
+
+/** Options for speech.js. What is paid goes to the spending overview and, for an answer, under it. */
+function readingOptions(engine, conv, id) {
+  const settings = { ...state.settings };
+  const model = readingModel(engine, settings);
+  return {
+    engine,
+    settings,
+    chat: conv.id,
+    answer: id,
+    onComplete: (keys) => changeAnswer(conv.id, id, (r) => String(r.audio) !== String(keys) && (r.audio = keys)),
+    onPaid: async (price) => {
+      await recordReading(engine, model, price);
+      await changeAnswer(conv.id, id, (r) => addReadingPrice(r, readingLabel(engine, model), price));
+    },
+  };
+}
+
+function addReadingPrice(r, label, { usd, estimated }) {
+  const sum = (r.reading ||= { usd: 0, n: 0, unknown: 0, estimated: 0 });
+  sum.label = label;
+  sum.n += 1;
+  if (usd == null) sum.unknown += 1;
+  else sum.usd += usd;
+  if (estimated) sum.estimated += usd;
+  return true;
+}
+
+/** Changes a saved answer, also when another chat is open by now. fn(r) returns false when nothing changed. */
+let answerChanges = Promise.resolve();
+function changeAnswer(chatId, answerId, fn) {
+  const change = async () => {
+    const conv = state.conv.id === chatId ? state.conv : await getConversation(chatId);
+    const msg = conv?.messages.find((m) => m.responses?.some((r) => r.id === answerId));
+    if (!msg) return; // a question was read, or the chat was deleted
+    if (!fn(msg.responses.find((x) => x.id === answerId))) return;
+    if (conv === state.conv) scheduleRender(msg);
+    await saveConversation(conv);
+  };
+  answerChanges = answerChanges.then(change, change);
+  return answerChanges;
+}
+
 /** Reads the text aloud; when this text is already being read, stops it. */
 function speak(id, text) {
   const synth = window.speechSynthesis;
   const wasThis = state.speaking === id;
   stopSpeaking();
-  const engine = state.settings.ttsEngine || 'browser';
-  if (!wasThis && text && engine !== 'browser') {
+  const engine = readingEngine();
+  if (!wasThis && text && engine) {
     state.speaking = id;
-    getKeys().then((keys) => {
+    const options = readingOptions(engine, state.conv, id);
+    getKeys().catch(() => null).then((keys) => {
       if (state.speaking !== id) return;
       const apiKey = (keys || {})[engine];
       state.aiSpeechStop = playSpeech(
         plainText(text),
-        { engine, apiKey, settings: state.settings },
+        { ...options, apiKey },
         () => {
           if (state.speaking === id) {
             state.speaking = null;
@@ -1312,6 +1391,12 @@ function renderResponseFoot(msg, r) {
   }
   const busy = r.status === 'streaming';
   if (!busy && r.content) short.push(price || t('price unknown'));
+  if (r.reading) {
+    const cost = formatReading(r.reading);
+    short.push(t('reading {cost}', { cost }));
+    full.push(t('Read aloud by {model}: {cost}', { model: r.reading.label, cost }));
+    if (r.reading.estimated) full.push(t('≈ is an estimate from the price list; the provider does not report the exact price.'));
+  }
   const actions = el(
     'div',
     { class: `resp-foot actions${state.speaking === r.id ? ' keep' : ''}` },
@@ -1498,6 +1583,9 @@ async function runResponse(msg, r, index) {
   r.thinkOpen = false;
   r.error = null;
   r.usage = null;
+  r.reading = null;
+  if (r.audio) deleteAnswerAudio(state.conv.id, r.id, r.audio).catch((err) => console.warn('Margo: old audio was not deleted', err));
+  r.audio = null;
   updateSendButton();
   scheduleRender(msg);
   const usage = { input: 0, output: 0 };
@@ -2144,6 +2232,8 @@ async function init() {
       .then(renderModelPill)
       .catch(() => {});
   }
+
+  dropShortTerm().catch(() => {});
 
   // Load Windows voices for read-aloud.
   speechSynthesis.getVoices();

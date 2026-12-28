@@ -35,28 +35,36 @@ const KEY_ID = /^[0-9a-f]{16}$/;
 /** Also the copies a sync client makes after a conflict, e.g. "margo-key-LAPTOP.json". */
 export const isKeyFile = (name) => /^margo-key.*\.json$/i.test(name);
 
-// ---------- Chat files: one line of JSON (key id, iv), then the encrypted chat ----------
+// ---------- Files: one line of JSON (key id, iv), then the encrypted chat or audio ----------
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export async function encryptChat(crypt, data) {
+/** `kind` = 'chat' or 'audio'. */
+export async function encryptBytes(crypt, bytes, kind) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, crypt.key, enc.encode(JSON.stringify(data)));
-  return new Blob([JSON.stringify({ margo: 'chat', v: 1, kid: crypt.kid, iv: b64(iv) }), '\n', body]);
+  const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, crypt.key, bytes);
+  return new Blob([JSON.stringify({ margo: kind, v: 1, kid: crypt.kid, iv: b64(iv) }), '\n', body]);
 }
 
-/** Returns { data, kid }. Throws when it is not readable; err.dropped marks files of a key that was given up. */
-export async function decryptChat(crypt, file) {
+/** Returns { bytes, kid }. Throws when it is not readable; err.dropped marks files of a key that was given up. */
+export async function decryptBytes(crypt, file, kind) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const end = bytes.indexOf(10);
   const head = JSON.parse(dec.decode(bytes.subarray(0, end)));
-  if (head.margo !== 'chat' || head.v !== 1) throw new Error('Unknown file format.');
+  if (head.margo !== kind || head.v !== 1) throw new Error('Unknown file format.');
   const raw = Object.hasOwn(crypt.raws, head.kid) ? crypt.raws[head.kid] : null;
   if (!raw) throw Object.assign(new Error('No key for this file.'), { dropped: crypt.dropped.includes(head.kid) });
   const key = head.kid === crypt.kid ? crypt.key : await importRaw(unb64(raw));
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(head.iv) }, key, bytes.subarray(end + 1));
-  return { data: JSON.parse(dec.decode(plain)), kid: head.kid };
+  return { bytes: new Uint8Array(plain), kid: head.kid };
+}
+
+export const encryptChat = (crypt, data) => encryptBytes(crypt, enc.encode(JSON.stringify(data)), 'chat');
+
+export async function decryptChat(crypt, file) {
+  const { bytes, kid } = await decryptBytes(crypt, file, 'chat');
+  return { data: JSON.parse(dec.decode(bytes)), kid };
 }
 
 // ---------- The ring ----------

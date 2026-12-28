@@ -1,5 +1,6 @@
 // Settings and conversation history, kept in chrome.storage.local.
-import { writeToFolder, markDeletedInFolder, syncWithFolder } from './history-folder.js';
+import { writeToFolder, markDeletedInFolder, syncWithFolder, syncAudio, removeAudioFromFolder } from './history-folder.js';
+import { deleteClipsWhere } from './speech-cache.js';
 // Settings can also be mirrored to chrome.storage.sync so they follow the browser account.
 
 const BUTTONS = {
@@ -137,6 +138,7 @@ export const DEFAULT_SETTINGS = {
   ttsEngine: 'browser', // browser | azure | openrouter | openai | custom
   ttsAiVoice: '',
   ttsModel: '',
+  audioKeep: 'chat', // audio of a paid voice: 'chat' = as long as its chat, 'session' = until the browser is closed
   azureRegion: '',
   azureVoice: 'sk-SK-ViktoriaNeural',
   fontSize: 14,
@@ -227,6 +229,7 @@ export async function importSettings(data) {
   const ENGINES = {
     sttEngine: ['browser', 'openrouter', 'openai', 'custom'],
     ttsEngine: ['browser', 'azure', 'openrouter', 'openai', 'custom'],
+    audioKeep: ['chat', 'session'],
   };
   for (const k of allowed) {
     if (!(k in data.settings)) continue;
@@ -329,22 +332,31 @@ export async function deleteConversation(id) {
   await chrome.storage.local.set({
     conversations: (conversations || []).filter((c) => c.id !== id),
   });
+  await deleteClipsWhere((c) => c.chat === id).catch(() => {});
   await markDeletedInFolder([id]).catch(() => {});
 }
 
 export async function deleteAllConversations() {
   const { conversations } = await chrome.storage.local.get('conversations');
   await chrome.storage.local.set({ conversations: [] });
+  await deleteClipsWhere((c) => c.chat).catch(() => {});
   await markDeletedInFolder((conversations || []).map((c) => c.id)).catch(() => {});
 }
 
+/** An answer was replaced by a new one: nobody can reach the audio of the old one any more. */
+export async function deleteAnswerAudio(chat, answer, keys) {
+  await deleteClipsWhere((c) => c.answer === answer || keys.includes(c.key));
+  await removeAudioFromFolder(keys.map((key) => ({ chat, key })));
+}
+
 /**
- * Merges the history with the history folder. Returns { synced, locked, unreadable }: `locked` says why an
+ * Merges the history with the history folder. Returns { synced, locked, unreadable, audio }: `locked` says why an
  * encrypted folder could not be opened, `unreadable` counts its files that could not be decrypted.
+ * Audio takes longer: `audio` is a promise of the number of audio files that failed.
  */
 export async function syncHistory() {
   const { conversations } = await chrome.storage.local.get('conversations');
-  const { list: merged, locked = null, unreadable = 0 } = (await syncWithFolder(conversations || [])) || {};
+  const { list: merged, deleted = [], locked = null, unreadable = 0 } = (await syncWithFolder(conversations || [])) || {};
   if (!merged) return { synced: false, locked, unreadable };
   // Reading the folder takes a while: keep chats saved, and leave out chats deleted, in the meantime.
   const before = new Map((conversations || []).map((c) => [c.id, c.updated]));
@@ -357,5 +369,8 @@ export async function syncHistory() {
     else if (c.updated > result[i].updated) result[i] = c;
   }
   await chrome.storage.local.set({ conversations: result });
-  return { synced: true, locked, unreadable };
+  const gone = new Set(deleted.filter((id) => !result.some((c) => c.id === id)));
+  if (gone.size) await deleteClipsWhere((c) => gone.has(c.chat)).catch(() => {});
+  const audio = syncAudio().catch(() => 1);
+  return { synced: true, locked, unreadable, audio };
 }

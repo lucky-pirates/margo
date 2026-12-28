@@ -40,7 +40,7 @@ import {
 import { t, setLang, applyI18n, locale } from '../lib/i18n.js';
 import { $, today, downloadText } from '../ui/dom.js';
 import { GITHUB_URL, ROUTSTR_CONFIDENTIAL_URL } from '../lib/about.js';
-import { playSpeech, OPENAI_VOICES, SPEECH_PROVIDERS, listSpeechModels, defaultSpeechModel, languageNote } from '../lib/speech.js';
+import { playSpeech, readingModel, readingLabel, OPENAI_VOICES, SPEECH_PROVIDERS, listSpeechModels, defaultSpeechModel, languageNote } from '../lib/speech.js';
 import {
   PROVIDERS,
   PROVIDER_ORDER,
@@ -58,10 +58,14 @@ import {
   onSpendingChanged,
   sumSpending,
   formatSum,
+  formatReading,
+  recordReading,
+  parseKey,
   dayKey,
   monthKey,
   previousMonth,
 } from '../lib/spending.js';
+import { storedAudioSize } from '../lib/speech-cache.js';
 import { allLanguages } from '../lib/languages.js';
 import { SLOTS, YOUTUBE, chosenButton, defaultButton, shortcutKeys } from '../lib/shortcuts.js';
 
@@ -380,6 +384,7 @@ async function renderSpeechModels(kind) {
   } else {
     $('tts-browser').classList.toggle('hidden', engine !== 'browser');
     $('tts-azure').classList.toggle('hidden', engine !== 'azure');
+    $('tts-keep').classList.toggle('hidden', engine === 'browser');
     $('tts-ai').classList.toggle('hidden', !SPEECH_PROVIDERS.includes(engine));
   }
   if (!SPEECH_PROVIDERS.includes(engine)) return;
@@ -451,6 +456,15 @@ function initTts() {
   });
   $('dictation-after').value = settings.dictationAutoSend ? 'send' : 'stay';
   $('dictation-after').addEventListener('change', (e) => saveSoon({ dictationAutoSend: e.target.value === 'send' }));
+
+  $('audio-keep').value = settings.audioKeep;
+  $('audio-keep').addEventListener('change', (e) => saveSoon({ audioKeep: e.target.value }));
+  const showSize = async () => {
+    const bytes = await storedAudioSize().catch(() => 0);
+    $('audio-size').textContent = bytes ? t('Permanently kept on this computer: {size} MB', { size: Math.max(0.1, bytes / 1e6).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : '';
+  };
+  showSize();
+  document.addEventListener('visibilitychange', () => !document.hidden && showSize());
 
   const engine = $('tts-engine');
   engine.addEventListener('change', () => {
@@ -524,9 +538,12 @@ function initTts() {
     const sample = VOICE_SAMPLES[lang] || VOICE_SAMPLES.en;
     if (engine.value !== 'browser') {
       const keys = (await getKeys()) || {};
+      const by = engine.value;
+      const chosen = { ...settings, ttsRate: Number(rate.value) };
+      const model = readingModel(by, chosen);
       stopTest = playSpeech(
         sample,
-        { engine: engine.value, apiKey: keys[engine.value], settings: { ...settings, ttsRate: Number(rate.value) } },
+        { engine: by, apiKey: keys[by], settings: chosen, onPaid: (price) => recordReading(by, model, price) },
         () => (stopTest = null),
         (err) => alert(err.message),
       );
@@ -1187,10 +1204,16 @@ function showSyncResult({ synced, unreadable }, done) {
   else $('history-status').textContent = synced ? done : '';
 }
 
+/** Chats and the audio of read answers; files of both that failed are counted together. */
+async function syncAll() {
+  const result = await syncHistory();
+  return { ...result, unreadable: (result.unreadable || 0) + ((await result.audio) || 0) };
+}
+
 async function syncFolderNow() {
   try {
     if ((await folderAccess(await getFolder(), true)) !== 'granted') return;
-    showSyncResult(await syncHistory(), t('History synced with the folder.'));
+    showSyncResult(await syncAll(), t('History synced with the folder.'));
   } catch (err) {
     $('history-status').textContent = err.message;
   }
@@ -1205,7 +1228,7 @@ async function changeEncryption(on, startAgain = false) {
     box.disabled = true;
     $('history-status').textContent = on ? t('Encrypting the history… Keep this page open.') : t('Decrypting the history… Keep this page open.');
     await setFolderEncryption(on, startAgain);
-    showSyncResult(await syncHistory(), on ? t('The history in the folder is encrypted ✓') : t('The history in the folder is no longer encrypted.'));
+    showSyncResult(await syncAll(), on ? t('The history in the folder is encrypted ✓') : t('The history in the folder is no longer encrypted.'));
   } catch (err) {
     $('history-status').textContent = `⚠ ${err.message}`;
   } finally {
@@ -1364,6 +1387,7 @@ async function renderSpending() {
   const tile = (label, sum, limit) => {
     const box = node('div', 'total', node('span', 'total-label', label), node('strong', '', formatSum(sum.usd)));
     const notes = [t('Answers: {n}', { n: sum.n })];
+    if (sum.reading.n) notes.push(t('reading aloud {cost}', { cost: formatReading(sum.reading, formatSum) }));
     if (limit > 0) {
       const fill = node('span', sum.usd >= limit ? 'over' : '');
       fill.style.width = `${Math.min(100, (sum.usd / limit) * 100)}%`;
@@ -1377,12 +1401,13 @@ async function renderSpending() {
     tile(t('Today'), day, Number(settings.dailyLimit)),
     tile(t('This month'), month, Number(settings.monthlyLimit)),
   ];
-  if (lastSum.n) tiles.push(tile(last.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }), lastSum, 0));
+  if (lastSum.n || lastSum.reading.n) tiles.push(tile(last.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }), lastSum, 0));
   $('spending-totals').replaceChildren(...tiles);
 
   // One amount: a dash without answers, "price unknown" when none of them has a price.
   const amount = (row) => {
     if (!row) return '–';
+    if (row.estimated) return formatReading(row, formatSum);
     if (row.unknown === row.n && !row.usd) return t('price unknown');
     return row.usd ? formatSum(row.usd) : t('free');
   };
@@ -1391,8 +1416,9 @@ async function renderSpending() {
   $('spending-models').replaceChildren(
     ...(rows.length ? [line('th', t('Model'), t('Today'), t('This month'))] : []),
     ...rows.map(([key, row]) => {
-      const i = key.indexOf('|');
-      return line('td', modelLabel(info, key.slice(0, i), key.slice(i + 1)), amount(day.models[key]), amount(row));
+      const { reading, provider, model } = parseKey(key);
+      const name = reading ? `${readingLabel(provider, model)} (${t('reading aloud')})` : modelLabel(info, provider, model);
+      return line('td', name, amount(day.models[key]), amount(row));
     }),
   );
   $('spending-unknown').textContent = month.unknown

@@ -1,5 +1,6 @@
-// What the answers cost: a small ledger in chrome.storage.local with a total per day and model.
+// What the answers and reading them aloud cost: a small ledger in chrome.storage.local with a total per day and model.
 // It is separate from the chats, so deleting a chat or regenerating an answer does not lower the sum.
+import { t } from './i18n.js';
 import { answerCost, findModel, formatCost, loadModelInfo, modelKey } from './providers.js';
 
 const KEY = 'spending';
@@ -33,6 +34,7 @@ function add(data, day, entry) {
   row.usd += entry.usd;
   row.n += 1;
   if (entry.unknown) row.unknown += 1;
+  if (entry.estimated) row.estimated = (row.estimated || 0) + entry.usd;
 }
 
 /** Answers from before the ledger existed, from the saved chats. The id of an answer holds the time it was asked. */
@@ -70,22 +72,50 @@ export async function recordAnswer(info, r) {
   if (entry) await update((data) => add(data, dayKey(), entry));
 }
 
+// Rows of reading aloud have their own keys, "reading:openrouter|model", and are not counted as answers.
+const READING = 'reading:';
+
+/** `price` is { usd, estimated } of one piece of text; usd is null when it is not known. */
+export function recordReading(engine, model, { usd, estimated }) {
+  const entry = { key: READING + modelKey(engine, model), usd: usd ?? 0, unknown: usd == null, estimated };
+  return update((data) => add(data, dayKey(), entry));
+}
+
+/** The parts of a ledger key: { reading, provider, model }. */
+export function parseKey(key) {
+  const reading = key.startsWith(READING);
+  const [, provider, model] = key.slice(reading ? READING.length : 0).match(/^([^|]*)\|(.*)$/s);
+  return { reading, provider, model };
+}
+
 export function onSpendingChanged(callback) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[KEY]?.newValue) callback(changes[KEY].newValue);
   });
 }
 
-/** Totals of a day ("2026-12-27") or a month ("2026-12"): { usd, n, unknown, models: { key: {usd, n, unknown} } }. */
+const emptySum = () => ({ usd: 0, n: 0, unknown: 0, estimated: 0 });
+
+/**
+ * Totals of a day ("2026-12-27") or a month ("2026-12"): { usd, n, unknown, reading, models }. `usd` includes
+ * reading aloud, `n` and `unknown` count only answers. `reading` and each of `models` (by key) are
+ * { usd, n, unknown, estimated }, where `estimated` is the part of usd that the provider did not confirm.
+ */
 export function sumSpending(data, period) {
-  const sum = { usd: 0, n: 0, unknown: 0, models: {} };
+  const sum = { usd: 0, n: 0, unknown: 0, reading: emptySum(), models: {} };
   for (const [day, models] of Object.entries(data.days)) {
     if (!day.startsWith(period)) continue;
     for (const [key, row] of Object.entries(models)) {
-      const m = (sum.models[key] ||= { usd: 0, n: 0, unknown: 0 });
-      for (const f of ['usd', 'n', 'unknown']) {
-        m[f] += row[f];
-        sum[f] += row[f];
+      const { reading } = parseKey(key);
+      const m = (sum.models[key] ||= emptySum());
+      for (const f of ['usd', 'n', 'unknown', 'estimated']) {
+        m[f] += row[f] || 0;
+        if (reading) sum.reading[f] += row[f] || 0;
+      }
+      sum.usd += row.usd;
+      if (!reading) {
+        sum.n += row.n;
+        sum.unknown += row.unknown;
       }
     }
   }
@@ -96,6 +126,12 @@ export function sumSpending(data, period) {
 export function formatSum(usd) {
   if (!usd) return '$0';
   return usd < 1 ? formatCost(usd) : `$${usd.toFixed(2)}`;
+}
+
+/** The price of reading aloud, { usd, n, unknown, estimated }: "≈" marks an estimate, "+" a part without a known price. */
+export function formatReading(row, format = formatCost) {
+  if (row.unknown && !row.usd) return t('price unknown');
+  return `${row.estimated ? '≈' : ''}${format(row.usd)}${row.unknown ? ' +' : ''}`;
 }
 
 /** The warning to show now, or null: { period: 'day' | 'month', over, usd, limit, key }. */

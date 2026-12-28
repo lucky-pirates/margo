@@ -5,6 +5,8 @@
 // files such a version writes are taken over and encrypted at the next sync.
 
 import { openCrypt, encryptChat, decryptChat, isKeyFile, setLocalRing, turnOn, turnOff, passwordChanged } from './history-crypto.js';
+import { audioToConvert, convertAudio, getAudio, putAudio, removeAudio, removeChatAudio } from './audio-folder.js';
+import { clipsForFolder, forgetInFolder, markInFolder } from './speech-cache.js';
 import { getHandle, setHandle, deleteHandle, folderAccess, writeFile } from './folder-handles.js';
 import { t } from './i18n.js';
 
@@ -12,7 +14,10 @@ const KEY = 'historyFolder';
 
 export { folderAccess };
 export const getFolder = () => getHandle(KEY);
-export const setFolder = (handle) => setHandle(KEY, handle);
+export async function setFolder(handle) {
+  await setHandle(KEY, handle);
+  await forgetInFolder().catch(() => {});
+}
 export async function forgetFolder() {
   await deleteHandle(KEY);
   await setLocalRing(null); // the key file stays in the folder
@@ -91,6 +96,7 @@ const pendingDeletions = async () => (await chrome.storage.local.get(PENDING))[P
 const deletedMarker = (id, updated) => ({ id, deleted: true, updated });
 
 async function writeDeletions(dir, crypt, deletions) {
+  await removeChatAudio(dir, Object.keys(deletions));
   for (const [id, time] of Object.entries(deletions)) {
     await writeChat(dir, crypt, deletedMarker(id, time));
     const left = await pendingDeletions();
@@ -109,6 +115,50 @@ export async function markDeletedInFolder(ids) {
     const crypt = dir && (await openCrypt(dir));
     if (crypt && !crypt.locked) await writeDeletions(dir, crypt, deletions);
   });
+}
+
+// ---------- Audio of read answers (audio-folder.js) ----------
+
+/** Runs fn(dir, crypt) when the folder can be used and opened now; otherwise returns null. */
+async function withOpenFolder(fn) {
+  if (!(await getFolder())) return null;
+  return withFolderLock(async () => {
+    const dir = await usableFolder();
+    const crypt = dir && (await openCrypt(dir));
+    return crypt && !crypt.locked ? fn(dir, crypt) : null;
+  });
+}
+
+/** What cannot be written now is written by the next sync. */
+export const writeAudioToFolder = (clip) =>
+  withOpenFolder(async (dir, crypt) => {
+    await putAudio(dir, crypt, clip);
+    await markInFolder(clip.key);
+  });
+
+export const readAudioFromFolder = (chat, key) => withOpenFolder((dir, crypt) => getAudio(dir, crypt, chat, key));
+
+export const removeAudioFromFolder = (clips) => withOpenFolder((dir, crypt) => removeAudio(dir, crypt, clips));
+
+/**
+ * Brings the audio in the folder up to date after syncWithFolder(): writes what it does not have yet and converts
+ * files in the other form. One file per lock, so that listening does not wait for all of them. Returns the number of failures.
+ */
+export async function syncAudio() {
+  let failed = 0;
+  const attempt = async (fn) => {
+    try {
+      await withOpenFolder(fn);
+    } catch (err) {
+      console.warn('Margo: an audio file was not synced', err);
+      failed++;
+    }
+  };
+  let names = [];
+  await attempt(async (dir, crypt) => (names = await audioToConvert(dir, crypt)));
+  for (const name of names) await attempt((dir, crypt) => convertAudio(dir, crypt, name));
+  for (const clip of await clipsForFolder()) await writeAudioToFolder(clip).catch(() => failed++);
+  return failed;
 }
 
 /**
@@ -141,7 +191,7 @@ async function convertFiles(dir, crypt, files, current) {
 
 /**
  * Merges the folder with the local history (newer copy wins) and writes local chats the folder
- * does not have yet. Returns { list, unreadable }, { locked: reason } when the folder is encrypted and its
+ * does not have yet. Returns { list, deleted, unreadable } (`deleted` = ids of deleted chats), { locked: reason } when the folder is encrypted and its
  * key is not available, or null when the folder is not set or not allowed.
  */
 export function syncWithFolder(localList) {
@@ -212,5 +262,7 @@ async function mergeFolder(dir, crypt, localList) {
     convert.filter((f) => !unreadable.has(f.base + ext)),
     current,
   );
-  return { list: [...merged.values()], unreadable: failed };
+  const deleted = [...remote.values()].filter((r) => r.deleted && !merged.has(r.id)).map((r) => r.id);
+  await removeChatAudio(dir, deleted);
+  return { list: [...merged.values()], deleted, unreadable: failed };
 }

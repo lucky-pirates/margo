@@ -17,7 +17,7 @@ Margo has no servers of its own, no accounts and no analytics. The author receiv
 | Text of other open tabs | Only of the tabs you tick in the list of open tabs, when you send the question. The list itself (titles and addresses) stays in the panel | The same AI provider, together with your question |
 | Text you select on a web page and a short part of the page around it | Only when you click an action in the menu under the selected text (a button can also add the whole page, if you turn that on) | The same AI provider |
 | Recorded voice | Only while you dictate and only if you chose an AI provider for dictation (by default the browser's own speech recognition is used) | That provider (OpenAI or the custom API you entered) |
-| Text to be read aloud | Only if you chose Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
+| Text to be read aloud | Only if you chose OpenRouter, Azure Speech, OpenAI or a custom API for reading aloud (by default the browser's own voices are used) | That provider |
 | API keys | When you save them | Stored encrypted in your browser. Each key is sent only to its own provider. |
 
 The AI providers process this data under their own privacy policies. Margo sends nothing to any other party.
@@ -25,7 +25,8 @@ The AI providers process this data under their own privacy policies. Margo sends
 ## What is stored, and where
 
 - **Settings, chat history and API keys** are stored in your browser's extension storage on your computer. API keys are encrypted (AES-GCM); with a password the encryption key is derived from it (PBKDF2) and never stored in readable form.
-- **Spending overview:** the price and number of answers per day and model are stored in the same place, for about 13 months, and are not synced. They contain no chat text. Clearing the chat history does not clear them; removing the extension does.
+- **Audio of texts read aloud:** if you chose a paid voice, the audio is kept so that listening again or saving it is not paid twice. By default it stays with its chat, in your browser's storage on your computer (not encrypted) and in the history folder if you set one (encrypted if the folder is), and is deleted together with the chat. You can choose to keep it only until the browser is closed; then it never goes to the folder. An answer you save as MP3 is a normal file in your downloads.
+- **Spending overview:** the price and number of answers and of texts read aloud per day and model are stored in the same place, for about 13 months, and are not synced. They contain no chat text. Clearing the chat history does not clear them; removing the extension does.
 - **Settings sync (optional, on by default):** settings are copied through your browser account's extension sync (chrome.storage.sync), handled by your browser vendor. API keys, and the key of an encrypted history folder, are synced only when they are protected by a password, and only in encrypted form. The password is never synced.
 - **History folder (optional):** if you choose a folder, every chat is saved there as a file so that you can sync it yourself (e.g. with OneDrive or Dropbox). You can have these files encrypted (AES-GCM) with the password of your API keys; this is off by default. The folder then also holds the key of the history, itself encrypted with your password. File names, sizes and times stay visible, and the copy of the history in your browser is not encrypted.
 - **Saved answers (optional):** an answer you save as Markdown or PDF is a normal, unencrypted file on your computer, in the downloads or in a folder you choose. It can contain the title and address of the page, your question, the model and the price. Margo sends it nowhere.

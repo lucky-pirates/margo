@@ -1,6 +1,6 @@
 // One answer as a Markdown file or as data for the PDF page (src/print/).
 import { answerLabel, pagesOf, videoFor } from './answers.js';
-import { documentIn } from './documents.js';
+import { documentIn, pageSize } from './documents.js';
 import { getHandle, setHandle, deleteHandle, folderAccess, writeFile } from './folder-handles.js';
 import { locale, t } from './i18n.js';
 import { answerCost, formatCost } from './providers.js';
@@ -19,7 +19,7 @@ function timeOf(r, conv) {
 }
 
 /**
- * Everything the exports need about one answer: { title, subtitle, body, isDocument, time, details, sources, video }.
+ * Everything the exports need about one answer: { title, subtitle, body, isDocument, page, time, details, sources, video }.
  * `details` are rows { label, text, url } about where the answer comes from.
  */
 export function describeAnswer(conv, msg, r, modelInfo) {
@@ -49,6 +49,7 @@ export function describeAnswer(conv, msg, r, modelInfo) {
     subtitle: doc?.subtitle || '',
     body,
     isDocument: !!doc,
+    page: pageSize(doc?.page),
     time,
     details,
     sources: (r.sources || []).map((s) => ({ title: oneLine(s.title) || s.url, url: s.url, web: isWeb(s.url) })),

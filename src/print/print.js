@@ -62,13 +62,13 @@ function headingsOf(body) {
 }
 
 function contentsPage(headings) {
-  const list = make('div', 'contents-list');
+  const page = make('section', 'flow contents', make('h1', '', t('Contents')));
   for (const h of headings) {
     const a = make('a', `level-${h.level}`, make('span', 'name', h.node.textContent), make('span', 'dots'), make('span', 'number', '0'));
     a.href = `#${h.id}`;
-    list.append(a);
+    page.append(a);
   }
-  return make('section', 'flow contents', make('h1', '', t('Contents')), list);
+  return page;
 }
 
 /**
@@ -85,7 +85,6 @@ function measure(section) {
   const { left, width } = box.getBoundingClientRect();
   const columnOf = (node, end = false) => Math.floor((node.getClientRects()[end ? node.getClientRects().length - 1 : 0].left - left + 1) / width);
   // On paper the head of a table is repeated on each of its pages and never left alone at the end of one.
-  const heads = [];
   for (const table of section.querySelectorAll('table')) {
     const head = table.tHead.rows[0];
     const rows = [...table.tBodies[0].rows];
@@ -93,16 +92,14 @@ function measure(section) {
     rows.forEach((row, i) => {
       if (!i || columnOf(row) === columnOf(rows[i - 1])) return;
       const copy = head.cloneNode(true);
-      copy.className = 'column-start';
+      copy.className = 'column-start repeated-head'; // stays for the preview, hidden on paper
       row.before(copy);
-      heads.push(copy);
     });
   }
   const pages = section.getClientRects().length;
   const found = new Map([...section.querySelectorAll('[id^="heading-"]')].map((h) => [h, columnOf(h)]));
   const blocks = [...section.children];
   const starts = blocks.filter((block, i) => i && columnOf(block) > columnOf(blocks[i - 1], true));
-  heads.forEach((copy) => copy.remove());
   box.replaceWith(section);
   starts.forEach((block) => block.classList.add('page-start'));
   return { pages, pageOf: (node) => found.get(node) };
@@ -113,14 +110,35 @@ function paddingOf(node) {
   return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
 }
 
+/** Page numbers for paper (the preview has them on its sheets): one block for each page, over the text. */
 function pageNumbers(from, to) {
   const box = make('div', 'page-numbers');
-  for (let n = from; n <= to; n++) {
-    const span = make('span', '', String(n));
-    span.style.top = `calc(${n} * var(--page-height) - 13mm)`;
-    box.append(span);
-  }
+  for (let n = 1; n <= to; n++) box.append(make('span', '', n < from ? '' : String(n)));
   return box;
+}
+
+/** Shows a measured section in the preview as separate sheets of the real size, numbered from `first` (0 = no numbers). */
+function onSheets(section, pages, first) {
+  const sheets = make('div', 'sheets');
+  for (let i = 0; i < pages; i++) {
+    const sheet = make('div', 'sheet', first ? make('span', '', String(first + i)) : '');
+    sheet.style.setProperty('--index', i);
+    sheets.append(sheet);
+  }
+  const box = make('div', 'pages');
+  section.replaceWith(box);
+  box.append(sheets, make('div', 'columns', section));
+  box.style.setProperty('--count', pages);
+}
+
+/** The paper: A4 unless the user asked the AI for another size. */
+function setPageSize([width, height]) {
+  const style = document.documentElement.style;
+  style.setProperty('--page-width', `${width}mm`);
+  style.setProperty('--page-height', `${height}mm`);
+  style.setProperty('--margin', `${Math.min(22, Math.min(width, height) * 0.105).toFixed(1)}mm`);
+  // @page does not know variables.
+  document.head.append(make('style', '', `@page { size: ${width}mm ${height}mm; margin: 0; }`));
 }
 
 function render(answer) {
@@ -143,15 +161,18 @@ function render(answer) {
 
   // Anything wider than the text would make the browser shrink the whole document.
   for (const table of body.querySelectorAll('table')) table.classList.toggle('tight', table.offsetWidth > table.parentElement.clientWidth - paddingOf(table.parentElement));
-  let first = show.cover ? 2 : 1;
-  if (contents) first += measure(contents).pages;
+  const contentsAt = show.cover ? 2 : 1;
+  const contentsPages = contents ? measure(contents).pages : 0;
+  const first = contentsAt + contentsPages;
   const { pages, pageOf } = measure(body);
   if (contents) {
     const numbers = contents.querySelectorAll('.number');
     headings.forEach((h, i) => (numbers[i].textContent = first + pageOf(h.node)));
   }
   const last = first + pages - 1;
-  if (last > 1) root.append(pageNumbers(show.cover ? 2 : 1, last));
+  if (contents) onSheets(contents, contentsPages, contentsAt);
+  onSheets(body, pages, last > 1 ? first : 0);
+  if (last > 1) root.append(pageNumbers(contentsAt, last));
 }
 
 async function init() {
@@ -173,6 +194,7 @@ async function init() {
   $('show-cover').checked = answer.isDocument;
   $('show-contents').checked = answer.isDocument;
   $('show-details').checked = !answer.isDocument;
+  setPageSize(answer.page);
   await document.fonts.ready;
   render(answer);
   for (const id of ['show-cover', 'show-contents', 'show-details']) $(id).addEventListener('change', () => render(answer));

@@ -1,9 +1,11 @@
 /* The document is always dark on white, as on paper. */
 :root {
+  /* A4; print.js sets another size when the user asked for one. */
   --page-width: 210mm;
   --page-height: 297mm;
-  --margin-x: 22mm;
-  --margin-y: 22mm;
+  --margin: 22mm;
+  --number-bottom: calc(var(--margin) * 0.6);
+  --gap: 24px; /* between the sheets of the preview */
   --navy: #1f2a3c;
   --amber: #f29d12;
   --ink: #1d1f23;
@@ -65,20 +67,21 @@
 }
 
 .flow {
-  padding: var(--margin-y) var(--margin-x);
+  padding: var(--margin);
   box-decoration-break: clone; /* the padding is the border of every page */
 }
 
 /* Pages side by side, see measure() in print.js. */
 .measuring {
   width: var(--page-width);
-  height: calc(var(--page-height) - 8px);
+  height: calc(var(--page-height) - 3px);
   columns: 1;
   column-gap: 0;
   column-fill: auto;
 }
 
-.measuring .column-start {
+.measuring .column-start,
+.columns .column-start {
   break-before: column;
 }
 
@@ -95,14 +98,14 @@
   flex-direction: column;
   justify-content: flex-end;
   min-height: 62%;
-  padding: 30mm var(--margin-x) 18mm;
+  padding: var(--margin) var(--margin) calc(var(--margin) * 0.8);
   background: var(--navy);
   border-bottom: 3mm solid var(--amber);
   color: #fff;
 }
 
 .cover-title {
-  font-size: 32pt;
+  font-size: min(32pt, calc(var(--page-width) * 0.07));
   font-weight: 700;
   line-height: 1.15;
   overflow-wrap: break-word;
@@ -117,7 +120,7 @@
 }
 
 .cover-bottom {
-  padding: 14mm var(--margin-x);
+  padding: 14mm var(--margin);
   color: var(--muted);
 }
 
@@ -331,7 +334,8 @@
   font-size: 9.5pt;
 }
 
-.page-numbers span {
+.sheet span,
+.page-numbers {
   position: absolute;
   left: 0;
   width: 100%;
@@ -346,22 +350,89 @@
     background: var(--bg3);
   }
 
-  .document > section {
-    margin-block: 24px;
+  .cover,
+  .sheet {
     background: #fff;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  }
+
+  .cover,
+  .pages {
+    margin-block: var(--gap);
+  }
+
+  .pages {
+    position: relative;
+    height: calc(var(--count) * (var(--page-height) + var(--gap)) - var(--gap));
+  }
+
+  /* Every page is one column, and the columns wrap under each other. */
+  .columns {
+    position: relative;
+    columns: 1;
+    column-fill: auto;
+    column-height: var(--page-height);
+    column-wrap: wrap;
+    row-gap: var(--gap);
+  }
+
+  .sheet {
+    position: absolute;
+    top: calc(var(--index) * (var(--page-height) + var(--gap)));
+    left: 0;
+    width: 100%;
+    height: var(--page-height);
+  }
+
+  .sheet span {
+    top: calc(100% - var(--number-bottom));
+  }
+
+  .columns .flow > .page-start {
+    break-before: column;
+    margin-top: 0;
   }
 
   .page-numbers {
     display: none;
   }
+
+  /* Browsers from before 2026 cannot wrap columns: the sheets stand side by side. */
+  @supports not (column-wrap: wrap) {
+    .pages {
+      height: var(--page-height);
+    }
+
+    .columns {
+      height: 100%;
+      column-gap: var(--gap);
+    }
+
+    .sheet {
+      top: 0;
+      left: calc(var(--index) * (100% + var(--gap)));
+    }
+  }
 }
 
 @media print {
+  .page-numbers {
+    top: 0;
+  }
+
+  .page-numbers span {
+    display: block;
+    padding-top: calc(var(--page-height) - var(--number-bottom));
+    break-inside: avoid;
+  }
+
+  .page-numbers span:not(:last-child) {
+    break-after: page;
+  }
+
   /* Without page margins the browser adds no header or footer of its own (address, date). The white
      border comes from the padding, repeated on every page. */
   @page {
-    size: A4;
     margin: 0;
   }
 
@@ -371,7 +442,9 @@
   }
 
   .toolbar,
-  .missing {
+  .missing,
+  .sheets,
+  .repeated-head {
     display: none !important;
   }
 

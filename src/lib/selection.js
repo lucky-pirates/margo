@@ -14,17 +14,18 @@ export function selectionMenu(settings) {
   return { items: buttons.slice(0, IN_BAR), rest: buttons.slice(IN_BAR), more: t('More'), edit: t('Edit buttons…') };
 }
 
+// Requests from outside the panel: a button of this menu, or a keyboard shortcut ({shortcut}, see shortcuts.js).
 // The panel may still be opening when the user clicks, so the request waits for it in session
 // storage, one for each browser window.
 const requestKey = (windowId) => `selection_${windowId}`;
 const MAX_AGE = 60000; // an older request belongs to a panel that never opened
 
-export async function putSelectionRequest(windowId, request) {
+export async function putPanelRequest(windowId, request) {
   await chrome.storage.session.set({ [requestKey(windowId)]: { ...request, at: Date.now() } });
 }
 
 /** Calls handler with each request for this window: one already waiting, and all later ones. */
-export async function onSelectionRequest(windowId, handler) {
+export async function onPanelRequest(windowId, handler) {
   const key = requestKey(windowId);
   let last = 0;
   const take = (request) => {

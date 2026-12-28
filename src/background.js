@@ -3,7 +3,8 @@
 import { syncNow, pullSync, getSettings } from './lib/storage.js';
 import { syncVault, pullVault } from './lib/vault.js';
 import { t, setLang } from './lib/i18n.js';
-import { selectionMenu, putSelectionRequest } from './lib/selection.js';
+import { selectionMenu, putPanelRequest } from './lib/selection.js';
+import { commandSlot } from './lib/shortcuts.js';
 
 // Web pages run Margo's selection menu script. Keep settings, history and keys out of its reach.
 for (const area of [chrome.storage.local, chrome.storage.sync]) {
@@ -47,6 +48,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.vault_sync) pullVault().catch(() => {});
 });
 
+// ---------- Keyboard shortcuts ----------
+
+// Alt+S (_execute_action) is handled by the browser, as a click on the toolbar icon.
+chrome.commands.onCommand.addListener((command, tab) => {
+  const shortcut = commandSlot(command);
+  if (shortcut < 0 || !tab) return;
+  // As below: the panel opens only when asked for right after the key press.
+  chrome.sidePanel.open({ windowId: tab.windowId }).catch((err) => console.warn('Margo: the panel did not open', err));
+  putPanelRequest(tab.windowId, { shortcut });
+});
+
 // ---------- Selection menu ----------
 
 async function menuItems() {
@@ -71,7 +83,7 @@ async function handOver(message, tab, opening) {
   const settings = await getSettings();
   const asks = !message.question && settings.selectionActions.some((b) => b.id === message.action && b.ask);
   const focused = asks && panelFocus(tab.windowId);
-  await putSelectionRequest(tab.windowId, {
+  await putPanelRequest(tab.windowId, {
     action: message.action,
     text: message.text,
     around: String(message.around || ''),

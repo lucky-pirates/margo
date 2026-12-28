@@ -144,6 +144,7 @@ export const DEFAULT_SETTINGS = {
   youtubePrompt: null, // null = default for the interface language
   selectionMenu: true, // the small menu under text selected on a web page
   selectionActions: null, // buttons of that menu, see selection.js; null = defaults for the interface language
+  shortcutButtons: [null, null, null], // ids of the buttons run by the keyboard shortcuts, see shortcuts.js
   youtubeModel: null, // {provider, model} for that button; null = the model selected in the panel
   maxContextChars: 100000,
   dailyLimit: 0, // USD; the panel warns near and over it (0 = no limit)

@@ -5,6 +5,10 @@
 Margo opens next to any page. Ask questions, summarize an article or a YouTube video, attach images, PDFs and text files, and compare answers from different models. You choose the AI provider and pay it directly. Margo has no servers of its own and no analytics.
 
 <p align="center">
+  <img src="docs/screenshots/infographic.png" width="860" alt="Margo AI Side Panel: works with any AI provider. Features: quick menu for selected text, buttons and prompts, ask about the page, summarize videos, compare models, price of every answer, voice, private and secure">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/answer.png" width="280" alt="An answer in the side panel">
   &nbsp;
   <img src="docs/screenshots/compare-dark.png" width="280" alt="Two models compared in tabs, dark mode">

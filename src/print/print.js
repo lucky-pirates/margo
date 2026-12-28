@@ -71,11 +71,52 @@ function contentsPage(headings) {
   return page;
 }
 
+const isHeading = (node) => /^H[1-6]$/.test(node?.tagName);
+
+/** The blocks under a heading (or several headings in a row), up to the next one. */
+function sectionAt(blocks, i) {
+  while (isHeading(blocks[i])) i++;
+  const end = blocks.findIndex((block, k) => k >= i && isHeading(block));
+  return blocks.slice(i, end < 0 ? undefined : end);
+}
+
+/** The column of each line of text in a block; a row of a table counts as one line and its head as none. */
+function linesOf(block, columnOf) {
+  if (block.tagName === 'TABLE') return [...block.tBodies[0].rows].map((row) => columnOf(row.getClientRects()[0]));
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  const lines = [];
+  for (const rect of range.getClientRects()) {
+    if (!rect.width || rect.height > 40) continue; // the boxes of whole items
+    const column = columnOf(rect);
+    // Bold text or code in a line starts a little higher or lower.
+    if (!lines.some((x) => x.column === column && Math.abs(x.bottom - rect.bottom) < 9)) lines.push({ column, bottom: rect.bottom });
+  }
+  return lines.map((x) => x.column);
+}
+
+/** Only one or two lines of a part would stand at the end of a page and at least three on the next ones. */
+function startsTooLow(blocks, column, columnOf) {
+  let here = 0;
+  let later = 0;
+  for (const block of blocks) {
+    for (const c of linesOf(block, columnOf)) {
+      if (c === column) here++;
+      else later++;
+    }
+    if (here > 2) return false;
+    if (later > 2) return true;
+  }
+  return !here && later > 0; // only the head of a table is here
+}
+
 /**
  * Browsers cannot put page numbers into a table of contents by themselves. Columns of the size of a page break
  * the text by the same rules as paper does, so the column a heading falls into tells its page.
  * Printing rounds sizes a little differently, so the columns are a bit lower than the paper and every block that
  * starts a column is told to start a page, too: the pages then cannot come out different.
+ * A part with only one or two lines at the end of a page goes to the next page as a whole; for paragraphs
+ * and code the style sheet does the same (orphans).
  * Returns { pages, pageOf(node) } counted from 0.
  */
 function measure(section) {
@@ -83,23 +124,41 @@ function measure(section) {
   section.replaceWith(box);
   box.append(section);
   const { left, width } = box.getBoundingClientRect();
-  const columnOf = (node, end = false) => Math.floor((node.getClientRects()[end ? node.getClientRects().length - 1 : 0].left - left + 1) / width);
+  const columnOf = (rect) => Math.floor((rect.left - left + 1) / width);
+  const startOf = (node) => columnOf(node.getClientRects()[0]);
+  const endOf = (node) => columnOf([...node.getClientRects()].at(-1));
+  const tooLow = (blocks, node) => startsTooLow(blocks, startOf(node), columnOf);
+
   // On paper the head of a table is repeated on each of its pages and never left alone at the end of one.
-  for (const table of section.querySelectorAll('table')) {
+  const repeatHead = (table) => {
     const head = table.tHead.rows[0];
     const rows = [...table.tBodies[0].rows];
-    if (rows.length && columnOf(rows[0]) !== columnOf(head)) table.classList.add('column-start');
+    if (rows.length && startOf(rows[0]) !== startOf(head)) table.classList.add('column-start');
     rows.forEach((row, i) => {
-      if (!i || columnOf(row) === columnOf(rows[i - 1])) return;
+      if (!i || startOf(row) === startOf(rows[i - 1])) return;
       const copy = head.cloneNode(true);
       copy.className = 'column-start repeated-head'; // stays for the preview, hidden on paper
       row.before(copy);
     });
-  }
-  const pages = section.getClientRects().length;
-  const found = new Map([...section.querySelectorAll('[id^="heading-"]')].map((h) => [h, columnOf(h)]));
+  };
+
   const blocks = [...section.children];
-  const starts = blocks.filter((block, i) => i && columnOf(block) > columnOf(blocks[i - 1], true));
+  // Moving a block moves everything after it, so the blocks are taken in order.
+  blocks.forEach((block, i) => {
+    let first = i;
+    while (first && !isHeading(block) && isHeading(blocks[first - 1])) first--;
+    const part = isHeading(block)
+      ? !isHeading(blocks[i - 1]) && sectionAt(blocks, i)
+      : /^(UL|OL|TABLE)$/.test(block.tagName) && [block];
+    if (first && part && startOf(blocks[first]) === endOf(blocks[first - 1]) && tooLow(part, block)) {
+      blocks[first].classList.add('column-start');
+    }
+    for (const table of block.tagName === 'TABLE' ? [block] : block.querySelectorAll('table')) repeatHead(table);
+  });
+
+  const pages = section.getClientRects().length;
+  const found = new Map([...section.querySelectorAll('[id^="heading-"]')].map((h) => [h, startOf(h)]));
+  const starts = blocks.filter((block, i) => i && startOf(block) > endOf(blocks[i - 1]));
   box.replaceWith(section);
   starts.forEach((block) => block.classList.add('page-start'));
   return { pages, pageOf: (node) => found.get(node) };

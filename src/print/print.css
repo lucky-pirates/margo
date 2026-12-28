@@ -85,6 +85,10 @@
   break-before: column;
 }
 
+.measuring .flow > .column-start {
+  margin-top: 0; /* as in print, see .page-start */
+}
+
 .cover {
   display: flex;
   flex-direction: column;
@@ -231,8 +235,9 @@
 }
 
 .body p,
-.body li {
-  orphans: 2;
+.body li,
+.body pre {
+  orphans: 3; /* one or two lines do not stay alone at the end of a page */
   widows: 2;
 }
 

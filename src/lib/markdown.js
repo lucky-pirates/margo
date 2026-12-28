@@ -105,7 +105,8 @@ export function renderMarkdown(src) {
         } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) {
           items[items.length - 1].text += ' ' + lines[i].trim();
           i++;
-        } else break;
+        } else if (!lines[i].trim() && continuesList(lines, i, listMatch[1].length, ordered)) i++;
+        else break;
       }
       out.push(renderList(items, ordered, parseInt(listMatch[2], 10)));
       continue;
@@ -129,7 +130,17 @@ export function renderMarkdown(src) {
   return out.join('\n');
 }
 
-/** `start` keeps the numbering when blank lines or paragraphs split a numbered list. */
+/** Whether the next line with text is another item, so blank line `i` only separates the items of one list. */
+function continuesList(lines, i, indent, ordered) {
+  while (i < lines.length && !lines[i].trim()) i++;
+  const m = lines[i]?.match(/^(\s*)([-*+]|\d+[.)])\s+/);
+  if (!m) return false;
+  if (m[1].length > indent) return true;
+  // A number 1 starts a new list.
+  return /\d/.test(m[2]) === ordered && parseInt(m[2], 10) !== 1;
+}
+
+/** `start` keeps the numbering when a paragraph splits a numbered list. */
 function renderList(items, ordered, start = 1) {
   const tag = ordered ? 'ol' : 'ul';
   let html = ordered && start > 1 ? `<ol start="${start}">` : `<${tag}>`;

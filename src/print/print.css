@@ -1,0 +1,391 @@
+/* The document is always dark on white, as on paper. */
+:root {
+  --page-width: 210mm;
+  --page-height: 297mm;
+  --margin-x: 22mm;
+  --margin-y: 22mm;
+  --navy: #1f2a3c;
+  --amber: #f29d12;
+  --ink: #1d1f23;
+  --muted: #5d636e;
+  --line: #dcdfe4;
+}
+
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.toolbar label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toolbar .hint {
+  margin-left: auto;
+  color: var(--fg2);
+  font-size: 13px;
+}
+
+.missing {
+  padding: 40px 20px;
+  text-align: center;
+}
+
+/* ---------- the document ---------- */
+
+.document {
+  position: relative;
+  width: var(--page-width);
+  margin: 0 auto;
+  color: var(--ink);
+  font: 11pt/1.55 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+  text-rendering: geometricPrecision; /* the same letter widths on the screen as in print, see measure() */
+  overflow-wrap: anywhere;
+}
+
+.document a {
+  color: #8a4b00;
+}
+
+.flow {
+  padding: var(--margin-y) var(--margin-x);
+  box-decoration-break: clone; /* the padding is the border of every page */
+}
+
+/* Pages side by side, see measure() in print.js. */
+.measuring {
+  width: var(--page-width);
+  height: calc(var(--page-height) - 8px);
+  columns: 1;
+  column-gap: 0;
+  column-fill: auto;
+}
+
+.measuring .column-start {
+  break-before: column;
+}
+
+.cover {
+  display: flex;
+  flex-direction: column;
+  height: var(--page-height);
+  overflow: hidden;
+  print-color-adjust: exact;
+}
+
+.cover-top {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 62%;
+  padding: 30mm var(--margin-x) 18mm;
+  background: var(--navy);
+  border-bottom: 3mm solid var(--amber);
+  color: #fff;
+}
+
+.cover-title {
+  font-size: 32pt;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.cover-subtitle {
+  margin-top: 6mm;
+  color: #d5dae3;
+  font-size: 15pt;
+  line-height: 1.4;
+}
+
+.cover-bottom {
+  padding: 14mm var(--margin-x);
+  color: var(--muted);
+}
+
+.heading {
+  margin-bottom: 8mm;
+  padding-bottom: 5mm;
+  border-bottom: 0.7mm solid var(--amber);
+}
+
+.heading .title {
+  color: var(--navy);
+  font-size: 22pt;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.heading .subtitle {
+  margin-top: 2mm;
+  color: var(--muted);
+  font-size: 13pt;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 1mm 5mm;
+  margin: 4mm 0 0;
+  color: var(--muted);
+  font-size: 9.5pt;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+}
+
+.contents h1 {
+  margin: 0 0 8mm;
+  color: var(--navy);
+  font-size: 22pt;
+}
+
+.contents a {
+  display: flex;
+  align-items: flex-end;
+  gap: 2mm;
+  padding: 1.2mm 0;
+  color: var(--ink);
+  text-decoration: none;
+  break-inside: avoid;
+}
+
+.contents .level-0 {
+  margin-top: 1.5mm;
+  font-weight: 600;
+}
+
+.contents .level-1 {
+  padding-left: 7mm;
+  color: var(--muted);
+}
+
+.contents .name {
+  max-width: 88%;
+}
+
+.contents .dots {
+  flex: 1;
+  margin-bottom: 1.5mm;
+  border-bottom: 1px dotted #9aa0aa;
+}
+
+.contents .number {
+  min-width: 7mm;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.body > :first-child {
+  margin-top: 0;
+}
+
+.body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.5em;
+  color: var(--navy);
+  line-height: 1.25;
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.body h1 {
+  font-size: 20pt;
+}
+
+.body h2 {
+  font-size: 16pt;
+}
+
+.body h3 {
+  font-size: 13pt;
+}
+
+.body :is(h4, h5, h6) {
+  font-size: 11pt;
+}
+
+.body p,
+.body li {
+  orphans: 2;
+  widows: 2;
+}
+
+.body p {
+  margin: 0 0 0.8em;
+}
+
+.body :is(ul, ol) {
+  margin: 0 0 0.8em;
+  padding-left: 7mm;
+}
+
+.body li {
+  margin-bottom: 0.3em;
+}
+
+.body blockquote {
+  margin: 0 0 1em;
+  padding: 0.2em 0 0.2em 5mm;
+  border-left: 1mm solid var(--amber);
+  color: var(--muted);
+}
+
+.body hr {
+  margin: 1.4em 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.body table {
+  width: 100%;
+  margin: 0 0 1.2em;
+  border-collapse: collapse;
+  font-size: 10pt;
+  overflow-wrap: break-word;
+}
+
+/* A table too wide for the paper. */
+.body table.tight {
+  table-layout: fixed;
+  font-size: 8.5pt;
+  overflow-wrap: anywhere;
+}
+
+.body :is(th, td) {
+  padding: 1.6mm 2.4mm;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.body th {
+  background: var(--navy);
+  color: #fff;
+  print-color-adjust: exact;
+}
+
+.body tr {
+  break-inside: avoid;
+}
+
+.body code {
+  padding: 0 1mm;
+  border-radius: 1mm;
+  background: #f1f2f5;
+  font: 0.9em Consolas, 'Cascadia Mono', monospace;
+  print-color-adjust: exact;
+}
+
+.body .code-block {
+  margin: 0 0 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 1.5mm;
+}
+
+.body .code-head {
+  padding: 1mm 3mm;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 8.5pt;
+  break-after: avoid;
+}
+
+.body pre {
+  margin: 0;
+  padding: 3mm;
+  font-size: 9pt;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.body pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.body .source-list {
+  font-size: 9.5pt;
+}
+
+.page-numbers span {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  color: var(--muted);
+  font-size: 9pt;
+}
+
+@media screen {
+  html,
+  body {
+    background: var(--bg3);
+  }
+
+  .document > section {
+    margin-block: 24px;
+    background: #fff;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  }
+
+  .page-numbers {
+    display: none;
+  }
+}
+
+@media print {
+  /* Without page margins the browser adds no header or footer of its own (address, date). The white
+     border comes from the padding, repeated on every page. */
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #fff;
+  }
+
+  .toolbar,
+  .missing {
+    display: none !important;
+  }
+
+  .document {
+    margin: 0;
+  }
+
+  .cover,
+  .contents {
+    break-after: page;
+  }
+
+  .flow > .page-start {
+    break-before: page;
+    margin-top: 0; /* as after a break the browser chose */
+  }
+}

@@ -1,6 +1,6 @@
 # Margo – Privacy policy
 
-Last updated: 27 December 2026
+Last updated: 28 December 2026
 
 Margo is an open-source browser extension made by [lucky-pirates](https://lucky-pirates.com). Its source code is public at https://github.com/lucky-pirates/margo.
 
@@ -28,6 +28,7 @@ The AI providers process this data under their own privacy policies. Margo sends
 - **Spending overview:** the price and number of answers per day and model are stored in the same place, for about 13 months, and are not synced. They contain no chat text. Clearing the chat history does not clear them; removing the extension does.
 - **Settings sync (optional, on by default):** settings are copied through your browser account's extension sync (chrome.storage.sync), handled by your browser vendor. API keys, and the key of an encrypted history folder, are synced only when they are protected by a password, and only in encrypted form. The password is never synced.
 - **History folder (optional):** if you choose a folder, every chat is saved there as a file so that you can sync it yourself (e.g. with OneDrive or Dropbox). You can have these files encrypted (AES-GCM) with the password of your API keys; this is off by default. The folder then also holds the key of the history, itself encrypted with your password. File names, sizes and times stay visible, and the copy of the history in your browser is not encrypted.
+- **Saved answers (optional):** an answer you save as Markdown or PDF is a normal, unencrypted file on your computer, in the downloads or in a folder you choose. It can contain the title and address of the page, your question, the model and the price. Margo sends it nowhere.
 - **Windows Hello / Touch ID (optional):** a passkey on your computer unlocks a locally stored, encrypted copy of the key. It never leaves your computer.
 
 You can delete the history and the keys at any time in the settings, or by removing the extension.

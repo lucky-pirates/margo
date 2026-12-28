@@ -107,7 +107,7 @@ export function renderMarkdown(src) {
           i++;
         } else break;
       }
-      out.push(renderList(items, ordered));
+      out.push(renderList(items, ordered, parseInt(listMatch[2], 10)));
       continue;
     }
 
@@ -129,9 +129,10 @@ export function renderMarkdown(src) {
   return out.join('\n');
 }
 
-function renderList(items, ordered) {
+/** `start` keeps the numbering when blank lines or paragraphs split a numbered list. */
+function renderList(items, ordered, start = 1) {
   const tag = ordered ? 'ol' : 'ul';
-  let html = `<${tag}>`;
+  let html = ordered && start > 1 ? `<ol start="${start}">` : `<${tag}>`;
   const base = items[0]?.indent || 0;
   let j = 0;
   while (j < items.length) {

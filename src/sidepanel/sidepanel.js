@@ -28,7 +28,6 @@ import {
   configureProviders,
   modelKey,
   loadModelInfo as readModelInfo,
-  sameModel,
   findModel,
   modelName as nameOf,
   modelLabel as labelOf,
@@ -44,6 +43,9 @@ import {
   dayKey,
   monthKey,
 } from '../lib/spending.js';
+import { answerLabel as labelOfAnswer, answeringModel, onlyVideo, pagesOf, videoFor } from '../lib/answers.js';
+import { DOCUMENT_RULE, documentIn, mayNeedDocument, withoutMarkers } from '../lib/documents.js';
+import { answerToMarkdown, describeAnswer, fileNameOf, getAnswersFolder, saveToFolder } from '../lib/export-answer.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { languageName } from '../lib/languages.js';
 import { getPageContext, getActiveTab, isYouTubeVideo } from '../lib/page-context.js';
@@ -51,7 +53,7 @@ import { listTabs, readTabs } from '../lib/tabs.js';
 import { readFiles } from '../lib/attachments.js';
 import { t, setLang, getLang, applyI18n, locale } from '../lib/i18n.js';
 import { transcribe, playSpeech } from '../lib/speech.js';
-import { TIMES_RULE, linkTimes, onTimeClick, jumpToTime, videoIdOf } from '../lib/video-times.js';
+import { TIMES_RULE, linkTimes, onTimeClick, jumpToTime } from '../lib/video-times.js';
 import { newNonce, wrapUntrusted, guardRules, looksLikeInjection } from '../lib/guard.js';
 import { onPanelRequest } from '../lib/selection.js';
 import { YOUTUBE, shortcutButton, shortcutKeys } from '../lib/shortcuts.js';
@@ -94,15 +96,8 @@ const state = {
 
 const modelName = (provider, id) => nameOf(state.modelInfo, provider, id);
 const modelLabel = (provider, id) => labelOf(state.modelInfo, provider, id);
-/** The model that really answered, when it is not the one asked for: Auto's pick, an alias or a fallback. */
-const realModel = (r) => (r.usage?.model && !sameModel(r.provider, r.model, r.usage.model) ? r.usage.model : null);
-/** Label of an answer; always names the model that really answered: "Auto → picked model". */
-const answerLabel = (r, name = modelLabel) => {
-  const real = realModel(r);
-  if (!real) return name(r.provider, r.model);
-  const asked = r.model === 'openrouter/auto' ? 'Auto' : modelName(r.provider, r.model);
-  return `${asked} → ${name(r.provider, real)}`;
-};
+/** Label of an answer; always names the model that really answered. */
+const answerLabel = (r, name) => labelOfAnswer(state.modelInfo, r, name);
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -221,14 +216,18 @@ function renderSpending() {
   );
 }
 
+/** The one button at the bottom of the menu. */
+function showPickerFoot(id) {
+  for (const b of ['picker-manage', 'picker-done', 'picker-folder']) $(b).classList.toggle('hidden', b !== id);
+}
+
 /** mode 'select' changes the chat model; mode 'compare' answers message `msg` again with another model. */
 function openPicker(mode = 'select', msg = null, anchor = $('btn-model')) {
   state.picker.mode = mode;
   state.picker.msg = msg;
   state.picker.anchor = anchor;
   $('picker-title').textContent = mode === 'compare' ? t('Compare with:') : '';
-  $('picker-manage').classList.remove('hidden');
-  $('picker-done').classList.add('hidden');
+  showPickerFoot('picker-manage');
   $('picker').classList.remove('hidden');
   renderPickerList();
   placePicker();
@@ -240,8 +239,7 @@ async function openTabPicker(anchor) {
   const { here, elsewhere } = await listTabs();
   state.picker = { mode: 'tabs', msg: null, anchor };
   $('picker-title').textContent = t('Tabs for the next question:');
-  $('picker-manage').classList.add('hidden');
-  $('picker-done').classList.remove('hidden');
+  showPickerFoot('picker-done');
   const row = (tab) => {
     const box = el('input', {
       type: 'checkbox',
@@ -324,6 +322,72 @@ function setTabs(tabs) {
   renderPlaceholder();
   renderContextToggle();
 }
+
+// ---------------------------------------------------------------- saving an answer
+
+/** The menu of the save button: a Markdown file or a PDF. */
+async function openSaveMenu(msg, r, anchor) {
+  const folder = await getAnswersFolder();
+  state.picker = { mode: 'save', msg, anchor };
+  $('picker-title').textContent = t('Save the answer as:');
+  showPickerFoot('picker-folder');
+  const row = (name, note, onclick) =>
+    el(
+      'li',
+      {
+        onclick: () => {
+          closePicker();
+          onclick();
+        },
+      },
+      el('div', { class: 'm-text' }, el('div', { class: 'm-name' }, name), el('div', { class: 'm-meta' }, note)),
+    );
+  $('picker-list').replaceChildren(
+    row('Markdown', folder ? t('To the folder {name}', { name: folder.name }) : t('To the downloads'), () => saveMarkdown(msg, r)),
+    row('PDF', t('Opens a preview for printing'), () => openPdf(r)),
+  );
+  $('picker').classList.remove('hidden');
+  placePicker();
+}
+
+async function saveMarkdown(msg, r) {
+  const answer = describeAnswer(state.conv, msg, r, state.modelInfo);
+  const base = fileNameOf(answer);
+  const text = answerToMarkdown(answer);
+  const folder = await getAnswersFolder();
+  let failed = '';
+  if (folder) {
+    try {
+      const name = await saveToFolder(folder, base, text);
+      toast(t('Saved to {folder}: {name}', { folder: folder.name, name }));
+      return;
+    } catch (err) {
+      // The folder was moved or deleted, or the access was refused: the answer must not get lost.
+      failed = t('Could not save to the folder {folder}: {error}', { folder: folder.name, error: err.name === 'NotFoundError' ? t('The folder was not found.') : err.message });
+    }
+  }
+  downloadText(text, `${base}.md`, 'text/markdown;charset=utf-8');
+  toast([failed, t('Saved to the downloads: {name}', { name: `${base}.md` })].filter(Boolean).join('\n'), failed ? 8000 : 3500);
+}
+
+/** The PDF is made by the browser's own printing, from a page with the answer laid out for paper. */
+function openPdf(r) {
+  const query = new URLSearchParams({ chat: state.conv.id, answer: r.id });
+  chrome.tabs.create({ url: chrome.runtime.getURL(`src/print/print.html?${query}`) });
+}
+
+/** Shown under an answer in which the model wrote a document. */
+function documentCard(msg, r) {
+  return el(
+    'div',
+    { class: 'doc-card' },
+    el('span', { class: 'doc-title' }, `📄 ${describeAnswer(state.conv, msg, r, state.modelInfo).title}`),
+    el('button', { class: 'primary small', onclick: () => openPdf(r) }, t('Open as PDF')),
+    el('button', { class: 'small', onclick: () => saveMarkdown(msg, r) }, 'Markdown'),
+  );
+}
+
+// ---------------------------------------------------------------- model list in the picker
 
 function renderPickerList() {
   const list = $('picker-list');
@@ -604,14 +668,6 @@ function setQuote(quote) {
 }
 
 const sameUrl = (a, b) => !!a && !!b && a.split('#')[0] === b.split('#')[0];
-
-/** Pages a question was sent with: the open one, or the picked tabs. */
-const pagesOf = (m) => [m.context, ...(m.tabs || [])].filter(Boolean);
-
-const onlyVideo = (pages) => {
-  const videos = pages.filter((p) => p.kind === 'youtube');
-  return videos.length === 1 ? videos[0] : null;
-};
 
 /** Whether the current chat is about this page: it is among the last ones shared in it. */
 const chatIsAbout = (url) => {
@@ -1145,22 +1201,6 @@ function fillAssistant(node, msg) {
   node.append(renderResponseFoot(msg, r));
 }
 
-/**
- * The video an answer is about: from the question before it, or from the last one that shared a page.
- * With several videos in one question a time could belong to any of them, so there is none.
- */
-function videoFor(msg) {
-  const msgs = state.conv.messages;
-  for (let i = msgs.indexOf(msg) - 1; i >= 0; i--) {
-    const pages = pagesOf(msgs[i]).filter((p) => p.kind !== 'selection');
-    if (!pages.length) continue;
-    const video = onlyVideo(pages);
-    const id = video && videoIdOf(video.url);
-    return id ? { id, duration: video.duration } : null;
-  }
-  return null;
-}
-
 function fillResponseBody(body, msg, r) {
   body.textContent = '';
   if (msg.note) body.append(el('div', { class: 'resp-note' }, msg.note));
@@ -1193,10 +1233,11 @@ function fillResponseBody(body, msg, r) {
     body.append(details);
   }
   const content = el('div');
-  content.innerHTML = renderMarkdown(r.content);
-  const video = videoFor(msg);
+  content.innerHTML = renderMarkdown(withoutMarkers(r.content));
+  const video = videoFor(state.conv.messages, msg);
   if (video) linkTimes(content, video);
   body.append(...content.childNodes);
+  if (r.status !== 'streaming' && documentIn(r.content)) body.append(documentCard(msg, r));
   if (r.sources?.length) {
     body.append(
       el(
@@ -1254,9 +1295,9 @@ function downloadCode(text, lang, index) {
 
 function renderResponseFoot(msg, r) {
   // The prices are those of the model that really answered (Auto has none of its own).
-  const info = findModel(state.modelInfo, r.provider, realModel(r) || r.model);
+  const info = answeringModel(state.modelInfo, r);
   const full = [answerLabel(r), formatPrice(info)];
-  const short = [answerLabel(r, modelName)];
+  const short = [answerLabel(r, nameOf)];
   let price = null;
   if (r.usage && (r.usage.input || r.usage.output)) {
     full.push(t('{input} + {output} tokens', { input: r.usage.input, output: r.usage.output }));
@@ -1277,8 +1318,9 @@ function renderResponseFoot(msg, r) {
     busy
       ? el('button', { class: 'act', onclick: () => state.running.get(r.id)?.abort() }, t('■ Stop'))
       : [
-          copyButton(() => r.content),
-          speakButton(r.id, () => r.content),
+          copyButton(() => withoutMarkers(r.content)),
+          speakButton(r.id, () => withoutMarkers(r.content)),
+          r.content && iconButton('download', t('Save the answer'), (e) => openSaveMenu(msg, r, e.currentTarget)),
           iconButton('retry', t('Regenerate'), () => regenerate(msg, r)),
           iconButton('compare', t('Compare with another model'), (e) => openPicker('compare', msg, e.currentTarget), t('Compare')),
         ],
@@ -1325,7 +1367,8 @@ function scheduleRender(msg) {
 
 // ---------------------------------------------------------------- building prompts
 
-function systemPrompt(nonce) {
+/** `messages` = the conversation the model is going to answer. */
+function systemPrompt(nonce, messages) {
   const s = state.settings;
   const lines = [
     "You are Margo, a helpful AI assistant running in the side panel of the user's web browser.",
@@ -1333,6 +1376,7 @@ function systemPrompt(nonce) {
     ...guardRules(nonce),
     'Format answers with Markdown when it helps readability.',
   ];
+  if (mayNeedDocument(messages)) lines.push(DOCUMENT_RULE);
   const lang = languageName(s.language, 'en');
   if (lang) {
     lines.push(
@@ -1477,7 +1521,7 @@ async function runResponse(msg, r, index) {
       usage,
       provider: r.provider,
       model: r.model,
-      system: systemPrompt(nonce),
+      system: systemPrompt(nonce, state.conv.messages.slice(0, index)),
       messages,
       apiKey: keys[r.provider],
       settings: state.settings,
@@ -1509,7 +1553,7 @@ async function runResponse(msg, r, index) {
     r.status = 'done';
     // Not while the user is dictating: the microphone would pick the voice up.
     const dictating = state.recognition || state.transcribing;
-    if (state.settings.autoSpeak && !dictating && r.content && msg.responses[msg.active] === r) speak(r.id, r.content);
+    if (state.settings.autoSpeak && !dictating && r.content && msg.responses[msg.active] === r) speak(r.id, withoutMarkers(r.content));
   } catch (err) {
     r.status = 'error';
     if (r.content || usage.cost != null) r.usage = billed();
@@ -1954,6 +1998,10 @@ async function init() {
 
   $('btn-tabs').addEventListener('click', () => openTabPicker($('btn-tabs')));
   $('picker-done').addEventListener('click', closePicker);
+  $('picker-folder').addEventListener('click', () => {
+    closePicker();
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#saved-answers') });
+  });
   $('btn-context').addEventListener('click', async () => {
     if (state.tabs.length) {
       openTabPicker($('btn-context'));

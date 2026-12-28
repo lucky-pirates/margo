@@ -369,6 +369,19 @@
           </div>
           <p id="history-status" class="hint" role="status" data-no-i18n></p>
         </div>
+
+        <div id="saved-answers" class="card">
+          <h3>Saved answers</h3>
+          <div class="field">
+            <span>Folder for Markdown files <button type="button" class="info" data-info="info-answers" aria-label="More information" title="More information">?</button></span>
+            <div class="row">
+              <button id="answers-folder-pick" class="small">Choose folder</button>
+              <button id="answers-folder-forget" class="small hidden">Stop using the folder</button>
+            </div>
+          </div>
+          <p id="answers-folder-state" class="hint" data-no-i18n></p>
+          <p id="info-answers" class="hint hidden">The save button under an answer writes a Markdown file here, for example into an Obsidian vault. After the browser restarts, it may ask once whether Margo can use the folder. The files are not encrypted.</p>
+        </div>
       </section>
       <footer class="about" data-no-i18n>
         <span id="about-version"></span>

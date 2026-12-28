@@ -20,6 +20,7 @@ import {
   setFolderEncryption,
   folderPasswordChanged,
 } from '../lib/history-folder.js';
+import { getAnswersFolder, setAnswersFolder, forgetAnswersFolder } from '../lib/export-answer.js';
 import { chatsToMarkdown } from '../lib/export-chats.js';
 import {
   vaultStatus,
@@ -1213,6 +1214,35 @@ function initHistory() {
   });
 }
 
+// ---------------------------------------------------------------- folder for saved answers
+
+async function renderAnswersFolder() {
+  const folder = await getAnswersFolder();
+  $('answers-folder-state').textContent = folder
+    ? t('Folder: {name}', { name: folder.name })
+    : t('No folder is set: Markdown files go to the downloads.');
+  $('answers-folder-pick').textContent = folder ? t('Choose another folder') : t('Choose folder');
+  $('answers-folder-forget').classList.toggle('hidden', !folder);
+}
+
+function initAnswersFolder() {
+  renderAnswersFolder();
+  $('answers-folder-pick').addEventListener('click', async () => {
+    let handle;
+    try {
+      handle = await window.showDirectoryPicker({ id: 'margo-answers', mode: 'readwrite' });
+    } catch {
+      return; // cancelled
+    }
+    await setAnswersFolder(handle);
+    renderAnswersFolder();
+  });
+  $('answers-folder-forget').addEventListener('click', async () => {
+    await forgetAnswersFolder();
+    renderAnswersFolder();
+  });
+}
+
 // ---------------------------------------------------------------- general: language, sync, backup
 
 function initGeneral() {
@@ -1400,6 +1430,7 @@ async function init() {
   initShortcuts();
   initVault();
   initHistory();
+  initAnswersFolder();
   await renderVault();
   // Without keys Margo cannot answer, so a new user starts there.
   showSection((await vaultStatus()).exists ? 'general' : 'ai');

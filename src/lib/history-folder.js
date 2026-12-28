@@ -2,48 +2,20 @@
 // between computers. Each chat is one JSON file; a deleted chat leaves a small "deleted" marker so
 // other computers remove it too. When the folder is encrypted (history-crypto.js), the files are "<id>.margo"
 // instead of "<id>.json"; versions of Margo that cannot decrypt them ignore that name, and whatever plain
-// files such a version writes are taken over and encrypted at the next sync. The folder handle is kept in IndexedDB (it cannot go to chrome.storage).
+// files such a version writes are taken over and encrypted at the next sync.
 
 import { openCrypt, encryptChat, decryptChat, isKeyFile, setLocalRing, turnOn, turnOff, passwordChanged } from './history-crypto.js';
+import { getHandle, setHandle, deleteHandle, folderAccess, writeFile } from './folder-handles.js';
 import { t } from './i18n.js';
 
-const DB = 'margo';
-const STORE = 'handles';
 const KEY = 'historyFolder';
 
-function db() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idb(mode, fn) {
-  const d = await db();
-  return new Promise((resolve, reject) => {
-    const tx = d.transaction(STORE, mode);
-    const req = fn(tx.objectStore(STORE));
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-export const getFolder = () => idb('readonly', (s) => s.get(KEY)).catch(() => null);
-export const setFolder = (handle) => idb('readwrite', (s) => s.put(handle, KEY));
+export { folderAccess };
+export const getFolder = () => getHandle(KEY);
+export const setFolder = (handle) => setHandle(KEY, handle);
 export async function forgetFolder() {
-  await idb('readwrite', (s) => s.delete(KEY));
+  await deleteHandle(KEY);
   await setLocalRing(null); // the key file stays in the folder
-}
-
-/** 'granted', 'prompt' or 'denied'. With request = true (needs a click) the browser asks the user. */
-export async function folderAccess(handle, request = false) {
-  if (!handle) return 'denied';
-  const opts = { mode: 'readwrite' };
-  let state = await handle.queryPermission(opts);
-  if (state === 'prompt' && request) state = await handle.requestPermission(opts);
-  return state;
 }
 
 /** The folder, only when it can be used without asking. */
@@ -84,13 +56,6 @@ const PLAIN = '.json';
 const ENCRYPTED = '.margo';
 const baseName = (id) => id.replace(/[^\w-]/g, '_');
 const extension = (crypt) => (crypt.on ? ENCRYPTED : PLAIN);
-
-async function writeFile(dir, name, data) {
-  const file = await dir.getFileHandle(name, { create: true });
-  const w = await file.createWritable();
-  await w.write(data);
-  await w.close();
-}
 
 const isChat = (d) =>
   !!d && typeof d.id === 'string' && typeof d.updated === 'number' && (d.deleted === true || Array.isArray(d.messages));

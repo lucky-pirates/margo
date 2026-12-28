@@ -1,4 +1,5 @@
 // Chats as readable text (Markdown), for keeping them outside Margo.
+import { withoutMarkers } from './documents.js';
 import { t } from './i18n.js';
 
 const date = (time) => new Date(time).toLocaleString();
@@ -18,7 +19,7 @@ function userPart(m) {
 /** Every answer, also the compared ones, under the name of its model. */
 function answerPart(m) {
   return (m.responses || [])
-    .map((r) => `**${r.usage?.model || r.model}:**\n\n${r.content || r.error || ''}`.trim())
+    .map((r) => `**${r.usage?.model || r.model}:**\n\n${withoutMarkers(r.content) || r.error || ''}`.trim())
     .join('\n\n');
 }
 

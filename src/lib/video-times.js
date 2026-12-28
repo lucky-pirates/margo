@@ -53,6 +53,15 @@ function linkedNodes(text, video) {
     );
 }
 
+/** Markdown with the times in square brackets as links to the video, for a file outside Margo. */
+export function timesToMarkdown(text, video) {
+  return text.replace(new RegExp(`\\[\\s*(${TIME_LIST})\\s*\\](?!\\()`, 'g'), (whole, list) => {
+    const times = list.match(new RegExp(TIME, 'g'));
+    if (video.duration && times.some((time) => toSeconds(time) > video.duration)) return whole;
+    return list.replace(new RegExp(TIME, 'g'), (time) => `[${time}](${videoUrl(video.id, toSeconds(time))})`);
+  });
+}
+
 function startsLine(node) {
   let n = node;
   while (!n.previousSibling && /^(STRONG|EM)$/.test(n.parentNode?.nodeName)) n = n.parentNode;

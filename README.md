@@ -31,6 +31,8 @@ Margo opens next to any page. Ask questions, summarize an article or a YouTube v
 - **Spending overview** in the settings: today and this month, by model, with an optional daily and monthly limit. The panel warns you near the limit and when you reach it.
 - **Compare models:** click *Compare* under an answer to ask another model. The answers appear in tabs.
 - **Thinking** (reasoning) on demand, folded under the answer with a turning brain while the model thinks (open it to watch the thinking live), and **web search** that the AI uses when it needs to, with a collapsible list of sources under the answer. Models use their own search when they have a working one; otherwise Margo uses the engine you pick (Exa, Parallel or Firecrawl through OpenRouter), for every provider.
+- **Save an answer** as Markdown or PDF. Markdown files go to the downloads or to a folder you choose once (for example an Obsidian vault), with the page, date, model and price. The PDF opens as a preview and is made by the browser's own printing.
+- **Documents:** ask for example “make a PDF of this with a title page and contents”. The AI writes the text and Margo turns it into a PDF with a title page, a clickable table of contents and page numbers.
 - **Attachments:** images (also pasted with Ctrl+V), PDFs and text files.
 - **Voice:** dictation that stops by itself after a pause you set, reading aloud, and an option to read every new answer aloud automatically, using the browser's voices or an AI provider (OpenRouter, OpenAI, Azure Speech, custom API). Settings offer only providers you have a key for, list their speech models and voices, and show which languages each model supports. Speech follows the answer language and skips links, file paths and long file names.
 - **English and Slovak** interface, light and dark mode, adjustable font size.
@@ -80,6 +82,7 @@ src/background.js          service worker (opens the panel, settings sync)
 src/content/               the menu under selected text on web pages
 src/sidepanel/             side panel: chat, model menu, history
 src/options/               settings page
+src/print/                 an answer laid out for paper, for saving as PDF
 src/lib/providers.js       AI providers, model lists, streaming
 src/lib/speech.js          dictation and reading aloud through AI providers
 src/lib/vault.js           encryption of API keys
@@ -93,6 +96,10 @@ src/lib/storage.js         settings, sync and history
 src/lib/history-folder.js  chat history in a synced folder
 src/lib/history-crypto.js  encryption of that folder
 src/lib/export-chats.js    chats as readable text
+src/lib/export-answer.js   one answer as Markdown, folder for the files
+src/lib/documents.js       documents written by the AI for a PDF
+src/lib/answers.js         model and pages of an answer
+src/lib/folder-handles.js  folders the user picked
 src/lib/i18n.js            English and Slovak texts
 ```
 

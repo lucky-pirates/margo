@@ -434,6 +434,25 @@ body {
   color: var(--brand-fg);
 }
 
+/* A document written by the model, ready to be opened as a PDF. */
+.doc-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg2);
+}
+
+.doc-card .doc-title {
+  flex: 1 1 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .sources {
   margin-top: 8px;
   font-size: 12px;

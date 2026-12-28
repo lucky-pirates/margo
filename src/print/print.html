@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Margo</title>
+    <link rel="stylesheet" href="../ui/common.css" />
+    <link rel="stylesheet" href="print.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <label><input id="show-cover" type="checkbox" /> <span>Title page</span></label>
+      <label><input id="show-contents" type="checkbox" /> <span>Contents</span></label>
+      <label><input id="show-details" type="checkbox" /> <span>Source, model and price</span></label>
+      <span class="hint">In the print window choose “Save as PDF” as the printer.</span>
+      <button id="print" class="primary">Save as PDF</button>
+    </header>
+    <p id="missing" class="missing hidden">This answer is no longer in the chat history.</p>
+    <main id="document" class="document" data-no-i18n></main>
+    <script type="module" src="print.js"></script>
+  </body>
+</html>

@@ -59,11 +59,12 @@
             <div class="row">
               <input id="new-password" type="password" placeholder="New password" autocomplete="new-password" />
               <input id="new-password2" type="password" placeholder="Repeat password" autocomplete="new-password" />
-              <button id="set-password" class="primary">Set password</button>
             </div>
-            <p class="hint">
-              Or <button id="no-password" class="small">continue without a password</button> (the keys are stored encrypted, but with a key kept in the browser, so they are not protected from someone with access to your computer).
-            </p>
+            <div class="row">
+              <button id="set-password" class="primary">Set password</button>
+              <button id="no-password">Continue without a password</button>
+            </div>
+            <p id="no-password-note" class="hint">Without a password the keys are protected less: they are encrypted, but the key to them is kept in the browser, so someone with access to your computer could get to them.</p>
           </div>
 
           <div id="vault-locked" class="hidden row">

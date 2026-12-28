@@ -789,15 +789,22 @@ function initShortcuts() {
 
 // ---------------------------------------------------------------- vault
 
+/** Changing a password offers only a new password. */
+function showNoPassword(show) {
+  $('no-password').classList.toggle('hidden', !show);
+  $('no-password-note').classList.toggle('hidden', !show);
+}
+
 async function renderVault() {
   const st = await vaultStatus();
   $('start-hint').classList.toggle('hidden', st.exists);
   $('vault-setup').classList.add('hidden');
+  showNoPassword(true);
   $('vault-locked').classList.add('hidden');
   $('vault-unlocked').classList.add('hidden');
   let text;
   if (!st.exists) {
-    text = t('Keys are not set yet. Choose a password first.');
+    text = t('No keys are set yet. Set a password or continue without one.');
     $('vault-setup').classList.remove('hidden');
   } else if (st.mode === 'local') {
     text = t('⚠ Keys are stored without a password.');
@@ -1018,7 +1025,7 @@ function initVault() {
   $('change-password').addEventListener('click', () => {
     $('vault-unlocked').classList.add('hidden');
     $('vault-setup').classList.remove('hidden');
-    $('no-password').parentElement.classList.add('hidden');
+    showNoPassword(false);
   });
 }
 

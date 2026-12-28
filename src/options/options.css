@@ -86,6 +86,7 @@ h3 {
 .card > button,
 .card > .more,
 .card > .row,
+#vault-setup > .row,
 #tts-azure > .row {
   margin-bottom: 14px;
 }

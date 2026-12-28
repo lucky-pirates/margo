@@ -372,10 +372,9 @@ const SK = {
   'New password': 'Nové heslo',
   'Repeat password': 'Zopakuj heslo',
   'Set password': 'Nastaviť heslo',
-  Or: 'Alebo',
-  'continue without a password': 'pokračovať bez hesla',
-  '(the keys are stored encrypted, but with a key kept in the browser, so they are not protected from someone with access to your computer).':
-    '(kľúče budú uložené zašifrované, ale kľúčom uloženým v prehliadači, takže nie sú chránené pred niekým s prístupom k tvojmu počítaču).',
+  'Continue without a password': 'Pokračovať bez hesla',
+  'Without a password the keys are protected less: they are encrypted, but the key to them is kept in the browser, so someone with access to your computer could get to them.':
+    'Bez hesla sú kľúče chránené slabšie: sú síce zašifrované, ale kľúč k nim je uložený v prehliadači, takže by sa k nim mohol dostať niekto s prístupom k tvojmu počítaču.',
   'I forgot the password (deletes the keys)': 'Zabudol som heslo (vymaže kľúče)',
   'Lock now': 'Zamknúť teraz',
   'Change / set password': 'Zmeniť / nastaviť heslo',
@@ -424,7 +423,7 @@ const SK = {
   'Move up': 'Posunúť vyššie',
   'Move down': 'Posunúť nižšie',
   'New button': 'Nové tlačidlo',
-  'Keys are not set yet. Choose a password first.': 'Kľúče zatiaľ nie sú nastavené. Najprv si zvoľ heslo.',
+  'No keys are set yet. Set a password or continue without one.': 'Kľúče zatiaľ nie sú nastavené. Nastav heslo alebo pokračuj bez neho.',
   '⚠ Keys are stored without a password.': '⚠ Kľúče sú uložené bez hesla.',
   '🔒 Keys are locked with a password.': '🔒 Kľúče sú zamknuté heslom.',
   '🔓 Keys are protected by a password and unlocked now.': '🔓 Kľúče sú chránené heslom a teraz odomknuté.',

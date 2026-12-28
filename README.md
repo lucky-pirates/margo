@@ -2,6 +2,8 @@
 
 **An AI assistant in the browser side panel (Microsoft Edge, Google Chrome) that works with the page you are reading.**
 
+> This project is vibecoded: it was built by talking with an AI coding assistant, not written by hand.
+
 Margo opens next to any page. Ask questions, summarize an article or a YouTube video, attach images, PDFs and text files, and compare answers from different models. You choose the AI provider and pay it directly. Margo has no servers of its own and no analytics.
 
 <p align="center">

@@ -344,10 +344,6 @@ textarea {
   white-space: nowrap;
 }
 
-.provider.disabled input {
-  opacity: 0.5;
-}
-
 .check-inline {
   font-size: 13px;
   color: var(--fg2);
@@ -474,6 +470,22 @@ details.provider[open] > summary::before {
   display: inline-block;
   font-size: 13px;
   margin-bottom: 8px;
+}
+
+/* In place of the key field until the keys can be saved. */
+.key-gate {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+}
+
+.key-gate p {
+  margin: 0 0 10px;
+}
+
+.key-gate .hint {
+  margin: 10px 0 0;
 }
 
 /* Info box at the top of the General page */

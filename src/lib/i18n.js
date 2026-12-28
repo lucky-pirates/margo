@@ -245,8 +245,8 @@ const SK = {
   General: 'Všeobecné',
   'More information': 'Viac informácií',
   'AI and models': 'AI a modely',
-  'Getting started: choose a password, add an API key, then pick your models.':
-    'Ako začať: zvoľ si heslo, pridaj API kľúč a vyber si modely.',
+  'Getting started: set a password or continue without one, add an API key, then pick your models.':
+    'Ako začať: nastav heslo alebo pokračuj bez neho, pridaj API kľúč a vyber modely.',
   'Turn on': 'Zapnúť',
   'Turn off': 'Vypnúť',
   'Models in the panel': 'Modely v paneli',
@@ -372,6 +372,8 @@ const SK = {
   'New password': 'Nové heslo',
   'Repeat password': 'Zopakuj heslo',
   'Set password': 'Nastaviť heslo',
+  'The keys are locked. Unlock them to enter an API key.': 'Kľúče sú zamknuté. Pred zadaním API kľúča ich odomkni.',
+  'Before you enter an API key, set a password for the keys or continue without one.': 'Skôr než zadáš API kľúč, nastav pre kľúče heslo alebo pokračuj bez neho.',
   'Continue without a password': 'Pokračovať bez hesla',
   'Without a password the keys are protected less: they are encrypted, but the key to them is kept in the browser, so someone with access to your computer could get to them.':
     'Bez hesla sú kľúče chránené slabšie: sú síce zašifrované, ale kľúč k nim je uložený v prehliadači, takže by sa k nim mohol dostať niekto s prístupom k tvojmu počítaču.',

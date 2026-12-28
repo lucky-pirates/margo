@@ -847,6 +847,56 @@ function renderSyncInfo(st) {
   box.textContent = text;
 }
 
+let keyWanted = null; // provider whose key the user wanted to enter before the keys were set up or unlocked
+
+/** In place of the key field while no key can be saved: what to do first, with the buttons for it. */
+function keyGate(provider, st) {
+  const button = (text, className, onclick) => {
+    const b = node('button', className, text);
+    b.addEventListener('click', () => {
+      keyWanted = provider;
+      onclick();
+    });
+    return b;
+  };
+  const goTo = (id) => () => {
+    $('security').scrollIntoView({ block: 'start' });
+    $(id).focus({ preventScroll: true });
+  };
+  const locked = st.exists;
+  return node(
+    'div',
+    'key-gate',
+    node('p', '', locked ? t('The keys are locked. Unlock them to enter an API key.') : t('Before you enter an API key, set a password for the keys or continue without one.')),
+    node(
+      'div',
+      'row',
+      ...(locked
+        ? [button(t('Unlock'), 'primary', goTo('unlock-password'))]
+        : [button(t('Set password'), 'primary', goTo('new-password')), button(t('Continue without a password'), '', withoutPassword)]),
+    ),
+    locked ? '' : node('p', 'hint', t(WEAKER_NOTE)),
+  );
+}
+
+const WEAKER_NOTE = 'Without a password the keys are protected less: they are encrypted, but the key to them is kept in the browser, so someone with access to your computer could get to them.';
+
+async function withoutPassword() {
+  await setupVault('');
+  await renderVault();
+}
+
+/** Back to the key field the user came from. */
+function returnToKey(typed = '') {
+  const input = keyWanted && document.querySelector(`#providers-section input[data-provider="${keyWanted}"]`);
+  if (!input) return;
+  keyWanted = null;
+  input.value = typed;
+  input.closest('details').open = true;
+  input.scrollIntoView({ block: 'center' });
+  input.focus({ preventScroll: true });
+}
+
 let providersRender = 0;
 async function renderProviders(st) {
   const box = $('providers');
@@ -855,6 +905,10 @@ async function renderProviders(st) {
   const keys = usable ? (await getKeys()) || {} : {};
   if (run !== providersRender) return; // a newer render started meanwhile
   const open = new Set([...box.querySelectorAll('.provider[open]')].map((d) => d.dataset.provider));
+  // A change of the vault can redraw the list more than once: the user stays in the field, with what they typed.
+  const typing = box.querySelector('input[data-provider]:focus');
+  const typed = typing?.value;
+  if (typing) keyWanted = typing.dataset.provider;
   box.textContent = '';
   const el = (tag, props = {}, ...kids) => {
     const n = Object.assign(document.createElement(tag), props);
@@ -871,7 +925,7 @@ async function renderProviders(st) {
 
   for (const p of PROVIDER_ORDER) {
     const info = PROVIDERS[p];
-    const details = el('details', { className: 'provider' + (usable || !info.needsKey ? '' : ' disabled') });
+    const details = el('details', { className: 'provider' });
     details.dataset.provider = p;
     details.id = `provider-${p}`;
     if (open.has(p) || (p === 'openrouter' && usable && !Object.keys(keys).length)) details.open = true;
@@ -929,15 +983,15 @@ async function renderProviders(st) {
         body.append(el('p', { className: 'hint', textContent: t('Ollama needs no key. To accept requests from the browser, set the system variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.') }));
       }
     }
-    if (p !== 'ollama') {
+    if (p !== 'ollama' && !usable) body.append(keyGate(p, st));
+    else if (p !== 'ollama') {
       const input = el('input', {
         type: 'password',
         placeholder: keys[p] ? t('•••••••• (leave empty to keep it)') : p === 'custom' ? t('API key (optional)') : t('API key'),
-        disabled: !usable,
         autocomplete: 'off',
       });
       input.dataset.provider = p;
-      const save = el('button', { className: 'primary', textContent: t('Save key'), disabled: !usable });
+      const save = el('button', { className: 'primary', textContent: t('Save key') });
       save.addEventListener('click', saveTypedKeys);
       input.addEventListener('keydown', (e) => e.key === 'Enter' && saveTypedKeys());
       body.append(el('label', { className: 'field' }, el('span', { textContent: t('API key') }), el('div', { className: 'row' }, input, save)));
@@ -956,6 +1010,7 @@ async function renderProviders(st) {
   }
   speechModelCache.clear();
   renderSpeechEngines();
+  if (usable) returnToKey(typed);
 }
 
 function initVault() {
@@ -971,10 +1026,7 @@ function initVault() {
     $('new-password').value = $('new-password2').value = '';
     renderVault();
   });
-  $('no-password').addEventListener('click', async () => {
-    await setupVault('');
-    renderVault();
-  });
+  $('no-password').addEventListener('click', withoutPassword);
   const doUnlock = async () => {
     const password = $('unlock-password').value;
     const ok = await unlock(password);
@@ -1039,6 +1091,7 @@ async function saveTypedKeys() {
     if (v) {
       if (!keys[inp.dataset.provider]) added.push(inp.dataset.provider);
       keys[inp.dataset.provider] = v;
+      inp.value = ''; // saved below, not to be carried into the redrawn field
       changed++;
     }
   });

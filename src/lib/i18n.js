@@ -417,7 +417,7 @@ const SK = {
   '•••••••• (leave empty to keep it)': '•••••••• (ponechaj prázdne, ak nemeníš)',
   'API key': 'API kľúč',
   'Remove key': 'Odstrániť kľúč',
-  'The password must have at least 6 characters.': 'Heslo musí mať aspoň 6 znakov.',
+  'The password must have at least {n} characters.': 'Heslo musí mať aspoň {n} znakov.',
   'The passwords do not match.': 'Heslá sa nezhodujú.',
   'Delete all saved API keys and set a new password?': 'Vymazať všetky uložené API kľúče a nastaviť nové heslo?',
   'Keys saved ✓': 'Kľúče uložené ✓',

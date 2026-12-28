@@ -64,6 +64,8 @@ import {
 import { allLanguages } from '../lib/languages.js';
 import { SLOTS, YOUTUBE, chosenButton, defaultButton, shortcutKeys } from '../lib/shortcuts.js';
 
+const MIN_PASSWORD = 12; // for new passwords; shorter ones set earlier keep working
+
 let settings;
 let saveTimer;
 
@@ -952,7 +954,7 @@ function initVault() {
   $('set-password').addEventListener('click', async () => {
     const a = $('new-password').value;
     const b = $('new-password2').value;
-    if (a.length < 6) return alertInline(t('The password must have at least 6 characters.'));
+    if (a.length < MIN_PASSWORD) return alertInline(t('The password must have at least {n} characters.', { n: MIN_PASSWORD }));
     if (a !== b) return alertInline(t('The passwords do not match.'));
     const { exists } = await vaultStatus();
     await setupVault(a);

@@ -1212,7 +1212,8 @@ function fillResponseBody(body, msg, r) {
               {},
               el(
                 'a',
-                { href: src.url, target: '_blank', rel: 'noopener noreferrer', title: src.url },
+                // The address comes from the provider: anything but a web address stays plain text.
+                { href: /^https?:\/\//i.test(src.url) && src.url, target: '_blank', rel: 'noopener noreferrer', title: src.url },
                 el('span', { class: 'src-title' }, src.title || src.url),
                 el('span', { class: 'src-url' }, src.url),
               ),
@@ -1349,7 +1350,8 @@ function userText(msg, full, nonce) {
   const pageText = (p) =>
     full.has(p)
       ? wrapUntrusted(nonce, p.kind === 'youtube' ? 'video' : 'page', p.text, { title: p.title, url: p.url })
-      : `(The page "${p.title}", ${p.url}, was also shared elsewhere in this conversation.)`;
+      : // The page chooses its title and address, so they stay inside the wrapper here, too.
+        `(This page was also shared elsewhere in this conversation, its text is there.)\n${wrapUntrusted(nonce, 'page reference', '', { title: p.title, url: p.url })}`;
   const ctx = msg.context;
   for (const f of (msg.attachments || []).filter((a) => a.kind === 'text')) {
     parts.push(wrapUntrusted(nonce, 'file', f.data, { name: f.name }));
@@ -1603,7 +1605,8 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
     }
     notes.push(...tabs.notes);
   }
-  const untrusted = [context?.text, ...(tabs?.pages || []).map((p) => p.text), context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
+  const shared = [context, ...(tabs?.pages || [])].filter(Boolean);
+  const untrusted = [...shared.flatMap((p) => [p.title, p.text]), context?.selection, ...attachments.filter((a) => a.kind === 'text').map((a) => a.data)];
   if (untrusted.some(looksLikeInjection)) {
     notes.push(t('⚠ The page or file contains text that tries to give instructions to AI. Margo passes it to the model as data only, but check the answer carefully.'));
   }

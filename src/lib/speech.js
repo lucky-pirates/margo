@@ -2,6 +2,7 @@
 //   Dictation (speech to text): OpenRouter, OpenAI or the custom OpenAI-compatible API (/audio/transcriptions).
 //   Reading aloud (text to speech): Azure Speech, OpenRouter, OpenAI (/audio/speech) or the custom API.
 import { t } from './i18n.js';
+import { playable, toMp3 } from './audio-convert.js';
 import { joinMp3 } from './mp3.js';
 import { PROVIDERS, baseUrlFor, bearer } from './providers.js';
 import { readAudioFromFolder, removeAudioFromFolder, writeAudioToFolder } from './history-folder.js';
@@ -128,7 +129,37 @@ export function readingLabel(engine, model) {
   return engine === 'openrouter' ? model : `${model} · ${PROVIDERS[engine]?.name || engine}`;
 }
 
-/** Text to speech for one piece of text. Returns the audio (mp3) and OpenRouter's id of the request: { blob, id }. */
+// MP3 is wanted, but some voices refuse it with an error (for example Gemini at OpenRouter) and send only WAV or PCM.
+const FORMATS = ['mp3', 'wav', 'pcm'];
+const REFUSED = [400, 415, 422];
+const ABOUT_FORMAT = /format|mp3|mpeg|wav|pcm/i;
+const acceptedFormat = new Map(); // address and model -> the format that worked
+
+/** Asks for speech in the first format the voice accepts: { res, format }. A refused request costs nothing. */
+async function requestSpeech(base, body, { engine, apiKey }) {
+  const voice = `${base} ${body.model}`;
+  const known = acceptedFormat.get(voice);
+  const formats = engine === 'openai' ? ['mp3'] : [...new Set([known || 'mp3', ...FORMATS])];
+  const refusals = [];
+  for (const format of formats) {
+    const res = await fetch(`${base}/audio/speech`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...bearer(apiKey) },
+      body: JSON.stringify({ ...body, response_format: format }),
+    });
+    if (res.ok) {
+      acceptedFormat.set(voice, format);
+      return { res, format };
+    }
+    const err = await failure(res, t('Reading aloud'));
+    if (!REFUSED.includes(res.status)) throw err;
+    refusals.push(err);
+  }
+  // Every format was refused, so the reason is another one: a wrong voice, a text that is too long…
+  throw refusals.find((err) => !ABOUT_FORMAT.test(err.message)) || refusals[0];
+}
+
+/** Text to speech for one piece of text. Returns audio the browser plays and OpenRouter's id of the request: { blob, id }. */
 async function synthesize(text, { engine, apiKey, settings }) {
   if (engine === 'azure') {
     const region = (settings.azureRegion || '').trim();
@@ -149,17 +180,13 @@ async function synthesize(text, { engine, apiKey, settings }) {
   const body = {
     model: readingModel(engine, settings),
     input: text,
-    response_format: 'mp3',
-    speed: settings.ttsRate || 1,
   };
+  // Some voices refuse the parameter, so it is sent only when it changes something.
+  if (settings.ttsRate && settings.ttsRate !== 1) body.speed = settings.ttsRate;
   if (settings.ttsAiVoice) body.voice = settings.ttsAiVoice;
-  const res = await fetch(`${base}/audio/speech`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...bearer(apiKey) },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw await failure(res, t('Reading aloud'));
-  return { blob: await res.blob(), id: res.headers.get('x-generation-id') };
+  const { res, format } = await requestSpeech(base, body, { engine, apiKey });
+  const blob = await playable(await res.blob(), res.headers.get('content-type'), format);
+  return { blob, id: res.headers.get('x-generation-id') };
 }
 
 // ---------------------------------------------------------------- price of reading aloud
@@ -260,6 +287,7 @@ const running = new Map();
 /**
  * Audio of one piece: the stored one, else a new one from the provider. A request is never cancelled, because
  * the provider bills it anyway. opts.onPaid({ usd, estimated }) is called for every new piece once its price is known.
+ * Returns { blob, file }: the audio to play now, and a promise of the MP3 that is resolved when it is stored.
  */
 async function clipOf(text, opts) {
   const key = await clipKey(text, opts);
@@ -269,7 +297,7 @@ async function clipOf(text, opts) {
       const stored = await storedClip(key, opts.chat);
       if (stored) {
         if (stored.session) keep(stored); // the setting may be "permanently" by now
-        return stored.blob;
+        return { blob: stored.blob, file: Promise.resolve(stored.blob) };
       }
       const { blob, id } = await synthesize(text, opts);
       priceOf(text, blob, id, opts)
@@ -277,10 +305,21 @@ async function clipOf(text, opts) {
         .then((price) => opts.onPaid?.(price))
         .catch((err) => console.warn('Margo: the price of reading was not recorded', err));
       if (!blob.size) throw new Error(t('The audio could not be played.'));
-      await keep({ key, blob, chat: opts.chat, answer: opts.answer });
-      return blob;
+      const store = async () => {
+        const mp3 = await toMp3(blob).catch((err) => {
+          console.warn('Margo: the audio was not converted to MP3', err);
+          return blob;
+        });
+        await keep({ key, blob: mp3, chat: opts.chat, answer: opts.answer });
+        return mp3;
+      };
+      return { blob, file: store() };
     };
-    running.set(key, job().finally(() => running.delete(key)));
+    const clip = job();
+    running.set(key, clip);
+    // Until it is stored, the same text must not be paid again.
+    const forget = () => running.delete(key);
+    clip.then(({ file }) => file).then(forget, forget);
   }
   return running.get(key);
 }
@@ -292,8 +331,9 @@ export async function isAudioStored(keys, chat) {
 }
 
 async function joined(clips) {
-  const file = await joinMp3(clips);
-  if (!file) throw new Error(t('This voice did not send the audio as MP3.'));
+  // Version 1.2.0 stored audio as it came, so an older piece may still be WAV.
+  const file = await Promise.all(clips.map(toMp3)).then(joinMp3).catch(() => null);
+  if (!file) throw new Error(t('The audio could not be converted to MP3.'));
   return file;
 }
 
@@ -308,7 +348,7 @@ export async function storedFile(keys, chat) {
 /** The whole text as one MP3 Blob; what is not stored is created (and paid). */
 export async function speechFile(text, opts) {
   const clips = [];
-  for (const part of piecesOf(text, opts.engine)) clips.push(await clipOf(part, opts));
+  for (const part of piecesOf(text, opts.engine)) clips.push(await (await clipOf(part, opts)).file);
   await opts.onComplete?.(await audioKeys(text, opts));
   return joined(clips);
 }
@@ -329,18 +369,25 @@ export function playSpeech(text, opts, onEnd, onError) {
   (async () => {
     try {
       const parts = piecesOf(text, opts.engine);
+      const files = [];
       let next = clipOf(parts[0], opts);
       for (let i = 0; i < parts.length && !stopped; i++) {
-        const blob = await Promise.race([next, new Promise((resolve) => (stopWaiting = resolve))]);
+        const clip = await Promise.race([next, new Promise((resolve) => (stopWaiting = resolve))]);
         if (stopped) break;
-        if (i === parts.length - 1) audioKeys(text, opts).then(opts.onComplete).catch(() => {});
+        files.push(clip.file);
+        if (i === parts.length - 1) {
+          Promise.all(files)
+            .then(() => audioKeys(text, opts))
+            .then(opts.onComplete)
+            .catch(() => {});
+        }
         // Fetch the following piece while this one plays.
         if (i + 1 < parts.length) {
           next = clipOf(parts[i + 1], opts);
           next.catch(() => {}); // reported when its turn comes
         }
         cleanup();
-        url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(clip.blob);
         audio.src = url;
         try {
           await audio.play();
@@ -353,6 +400,7 @@ export function playSpeech(text, opts, onEnd, onError) {
           // Broken audio must not come back from the store the next time.
           if (!stopped && audio.error) {
             const key = await clipKey(parts[i], opts);
+            await clip.file; // it is stored only after the conversion
             await deleteClips([key]).catch(() => {});
             if (opts.chat) await removeAudioFromFolder([{ chat: opts.chat, key }]).catch(() => {});
           }

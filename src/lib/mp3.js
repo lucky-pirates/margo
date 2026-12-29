@@ -30,7 +30,7 @@ function frameAt(b, at) {
   return { size, info };
 }
 
-const isMp3 = (b) => !!frameAt(b, audioStart(b));
+export const isMp3 = (b) => !!frameAt(b, audioStart(b));
 
 /** One MP3 Blob from several, or null when some of them is not MP3. */
 export async function joinMp3(blobs) {

@@ -20,7 +20,7 @@ const SK = {
     'Uchovaný zvuk si môžeš znova prehrať alebo uložiť ako MP3 bez ďalšieho platenia. Trvalý zvuk zostane, kým nezmažeš konverzáciu. Ak máš nastavený priečinok s históriou, uloží sa aj tam, a ak je priečinok šifrovaný, uloží sa zašifrovaný. Zmena platí pre nový zvuk; čo je už uchované natrvalo, zostane.',
   'Permanently kept on this computer: {size} MB': 'Natrvalo uchované na tomto počítači: {size} MB',
   'Preparing the audio…': 'Pripravujem zvuk…',
-  'This voice did not send the audio as MP3.': 'Tento hlas neposlal zvuk vo formáte MP3.',
+  'The audio could not be converted to MP3.': 'Zvuk sa nepodarilo previesť do MP3.',
   'reading {cost}': 'čítanie {cost}',
   'reading aloud': 'čítanie nahlas',
   'reading aloud {cost}': 'čítanie nahlas {cost}',

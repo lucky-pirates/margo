@@ -74,7 +74,7 @@ Ollama runs locally and needs no key. To accept requests from the extension, set
 
 ## Development
 
-Plain JavaScript (ES modules), no build step and no dependencies. After changing the code, click **Reload** at Margo in `edge://extensions`.
+Plain JavaScript (ES modules), no build step. The only third-party code is the MP3 encoder in `src/vendor/`. After changing the code, click **Reload** at Margo in `edge://extensions`.
 
 ```
 manifest.json
@@ -88,6 +88,9 @@ src/lib/speech.js          dictation and reading aloud through AI providers
 src/lib/speech-cache.js    kept audio, so that it is paid once
 src/lib/audio-folder.js    that audio in the history folder
 src/lib/mp3.js             joining the pieces of audio into one MP3
+src/lib/audio-convert.js   WAV and PCM of voices without MP3, converted to MP3
+src/lib/mp3-worker.js      the MP3 encoder outside the page
+src/vendor/lamejs/         the encoder itself (LGPL)
 src/lib/vault.js           encryption of API keys
 src/lib/guard.js           protection against prompt injection
 src/lib/selection.js       actions of the selected text menu
@@ -108,7 +111,7 @@ src/lib/i18n.js            English and Slovak texts
 
 ## License
 
-[BSD 3-Clause](LICENSE)
+[BSD 3-Clause](LICENSE). The MP3 encoder [lamejs](https://github.com/shijinyu/lamejs) in `src/vendor/lamejs/` has its own license, [LGPL 3.0](src/vendor/lamejs/LICENSE).
 
 ---
 

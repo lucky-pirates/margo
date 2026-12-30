@@ -90,6 +90,8 @@ const state = {
   shortcutKeys: [], // keys of the shortcuts that run a button
   picker: { mode: 'select', msg: null, anchor: null },
   recognition: null, // browser dictation in progress
+  lastDictation: null, // the latest browser dictation; its last words can arrive after it was stopped
+  dictationSendTimer: 0, // sends the dictated text shortly after dictation stops
   transcribing: false, // AI dictation waiting for the text
   speaking: null, // id of the text being read aloud
   aiSpeechStop: null, // stops AI read-aloud playback
@@ -916,6 +918,7 @@ async function toggleDictation() {
   let finalText = '';
   let rec = null;
   let stopped = false;
+  let discarded = false;
   let gotText = false;
   let quickEnds = 0;
   let startedAt = 0;
@@ -938,6 +941,10 @@ async function toggleDictation() {
       rec?.stop();
       finish(); // don't wait for the service to confirm: it may never answer
     },
+    /** The text was sent: a late result must not write it into the field again. */
+    discard() {
+      discarded = true;
+    },
   };
   const startOne = () => {
     rec = new SR();
@@ -945,6 +952,7 @@ async function toggleDictation() {
     rec.interimResults = true;
     rec.continuous = false;
     rec.onresult = (e) => {
+      if (discarded) return;
       gotText = true;
       clearTimeout(noTextTimer);
       heardSomething();
@@ -988,6 +996,7 @@ async function toggleDictation() {
   try {
     startOne();
     state.recognition = session;
+    state.lastDictation = session;
     updateSendButton();
     heardSomething(); // silence is counted from the start, too
     // If no text arrives at all, the speech service is not working: stop instead of listening forever.
@@ -1675,6 +1684,12 @@ async function send(text, { label = null, forceContext = false, quote = null, mo
   const attachments = quoteOnly ? [] : state.attachments;
   const picked = quoteOnly || pageOnly ? [] : state.tabs;
   if ((!text && !attachments.length) || state.running.size || state.readingTabs) return;
+  if (!label && $('input').value.trim() === text) {
+    // The question is what the field shows now; dictation must not change the field any more.
+    clearTimeout(state.dictationSendTimer);
+    state.lastDictation?.discard();
+    if (state.recognition) state.recognition.stop();
+  }
   if (!model && otherModelAnswer()) {
     // Ask first which model should answer; the question is sent after the choice.
     state.pendingSend = [text, { label, forceContext, quote: quoteOnly ? quote : null, pageOnly }];
@@ -1886,7 +1901,7 @@ function endDictation() {
   toggleDictation(); // stops it
   // Browser dictation: let the last words arrive. (AI dictation sends after its transcription.)
   const browser = (state.settings.sttEngine || 'browser') === 'browser';
-  if (state.settings.dictationAutoSend && browser) setTimeout(sendIfText, 300);
+  if (state.settings.dictationAutoSend && browser) state.dictationSendTimer = setTimeout(sendIfText, 300);
 }
 
 /** Milliseconds of silence after which dictation stops by itself (0 = never). */
